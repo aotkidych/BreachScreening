@@ -3,6 +3,10 @@
     <VersionPrefix>1.0.0</VersionPrefix>
     <Authors>Anton Otkidych</Authors>
     <Copyright>Copyright (c) Anton Otkidych</Copyright>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/aotkidych/BreachScreening</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/aotkidych/BreachScreening</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
     <PackageReadmeFile>Readme.md</PackageReadmeFile>
     <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
     <IncludeSymbols>true</IncludeSymbols>

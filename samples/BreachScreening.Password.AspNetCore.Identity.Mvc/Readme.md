@@ -10,6 +10,8 @@ dotnet run --project samples/BreachScreening.Password.AspNetCore.Identity.Mvc
 
 Open the URL shown in the console (default `http://localhost:5000`).
 
+The sample configures `Microsoft.Extensions.Http.Resilience` (Polly-based standard resilience handler) on the HIBP `HttpClient`: retries, per-attempt and total timeouts, circuit breaker, and rate limiter. The HIBP service timeout is set higher than the resilience total timeout so the pipeline controls retries and timeouts.
+
 ## Manual tests
 
 Use `password` as the breached password. Use any unique 8+ character password as the safe password.

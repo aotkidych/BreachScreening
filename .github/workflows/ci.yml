@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+    branches: [ main, develop, release, 'release/**' ]
+  pull_request:
+    branches: [ main, develop, release, 'release/**' ]
+
+permissions:
+  contents: read
+
+jobs:
+  build-test-pack:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Restore
+        run: dotnet restore BreachScreening.slnx
+
+      - name: Build
+        run: dotnet build BreachScreening.slnx --configuration Release --no-restore
+
+      - name: Test
+        run: dotnet test BreachScreening.slnx --configuration Release --no-build
+
+      - name: Pack
+        run: dotnet pack BreachScreening.slnx --configuration Release --no-build --output artifacts/packages

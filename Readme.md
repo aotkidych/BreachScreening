@@ -2,6 +2,8 @@
 
 BreachScreening is a .NET library for checking whether passwords appear in known data breaches. It provides a provider-agnostic core contract, an internal HIBP Pwned Passwords provider using k-anonymity, and an ASP.NET Core Identity `IPasswordValidator<TUser>` integration.
 
+The HIBP provider uses the [Have I Been Pwned Pwned Passwords API](https://haveibeenpwned.com/API/v3#PwnedPasswords). Password breach data is provided by [Have I Been Pwned](https://haveibeenpwned.com/); this project is not affiliated with or endorsed by Have I Been Pwned.
+
 HIBP responses are automatically decompressed (gzip/deflate). If you replace the primary HTTP handler, keep `AutomaticDecompression` enabled.
 
 ```csharp
@@ -74,3 +76,25 @@ The library logs through `ILogger<T>` when the host configures logging and falls
 - `Warning` logs only failures and fail-open warnings.
 - `Information` also logs breached-password rejections.
 - `Debug` adds successful HIBP screening completion logs.
+
+## HTTP resilience
+
+The library does not reference Polly; `AddHibpPasswordScreening` returns `IHttpClientBuilder` so the host can add resilience. For example, with `Microsoft.Extensions.Http.Resilience` (Polly v8):
+
+```csharp
+builder.Services
+    .AddHibpPasswordScreening(options =>
+    {
+        options.BaseAddress = new Uri("https://api.pwnedpasswords.com/");
+        options.UserAgent = "MyApp/1.0";
+        options.Timeout = TimeSpan.FromSeconds(10);
+    })
+    .AddStandardResilienceHandler(options =>
+    {
+        options.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(6);
+        options.AttemptTimeout.Timeout = TimeSpan.FromSeconds(2);
+        options.Retry.MaxRetryAttempts = 2;
+    });
+```
+
+Set `HibpPasswordScreeningOptions.Timeout` higher than the resilience total timeout so the pipeline can retry before the service times out. If all attempts fail or time out, screening returns `NotVerified` and the Identity policy decides whether to allow, reject, or require a password change.

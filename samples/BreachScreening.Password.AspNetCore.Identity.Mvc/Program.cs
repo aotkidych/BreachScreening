@@ -6,6 +6,7 @@ using BreachScreening.Password.AspNetCore.Identity.Mvc.Services;
 using BreachScreening.Password.Hibp;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Http.Resilience;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -27,11 +28,20 @@ builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options =>
     .AddEntityFrameworkStores<AppDbContext>()
     .AddDefaultTokenProviders();
 
-builder.Services.AddHibpPasswordScreening(options =>
-{
-    options.BaseAddress = new Uri("https://api.pwnedpasswords.com/");
-    options.UserAgent = "BreachScreening.Samples.Mvc/1.0";
-});
+builder.Services
+    .AddHibpPasswordScreening(options =>
+    {
+        options.BaseAddress = new Uri("https://api.pwnedpasswords.com/");
+        options.UserAgent = "BreachScreening.Samples.Mvc/1.0";
+        // Leave room for the resilience pipeline to enforce its shorter total timeout.
+        options.Timeout = TimeSpan.FromSeconds(10);
+    })
+    .AddStandardResilienceHandler(options =>
+    {
+        options.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(6);
+        options.AttemptTimeout.Timeout = TimeSpan.FromSeconds(2);
+        options.Retry.MaxRetryAttempts = 2;
+    });
 
 builder.Services.AddScoped<IPasswordScreeningUserState<ApplicationUser>, ApplicationUserState>();
 builder.Services.AddPasswordScreeningValidator<ApplicationUser>(options =>
