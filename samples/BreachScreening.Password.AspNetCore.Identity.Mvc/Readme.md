@@ -1,0 +1,22 @@
+# BreachScreening.Password.AspNetCore.Identity.Mvc
+
+Minimal ASP.NET Core MVC sample with Identity cookie authentication, HIBP password screening, and the Identity password validator.
+
+## Run
+
+```powershell
+dotnet run --project samples/BreachScreening.Password.AspNetCore.Identity.Mvc
+```
+
+Open the URL shown in the console (default `http://localhost:5000`).
+
+## Manual tests
+
+Use `password` as the breached password. Use any unique 8+ character password as the safe password.
+
+1. **Create**: Register with `password` → rejected.
+2. **ChangePassword**: Register/login with a safe password → Change password → new password `password` → rejected.
+3. **AddPassword**: Register without password → Add password → `password` → rejected; then a safe password succeeds.
+4. **ResetPassword**: Logout → Forgot password → enter email → new password `password` → rejected; safe password succeeds and you can login with it.
+
+Requires network access to `api.pwnedpasswords.com`. The sample uses `AllowAndRequireChange` with an `IPasswordScreeningUserState<ApplicationUser>` adapter and a client-side MVC filter: if HIBP is unavailable, the password is accepted and the signed-in user is redirected to **Change password** until a later screening is verified. To fail closed instead, change the option to `PasswordScreeningNotVerifiedBehavior.Reject`.

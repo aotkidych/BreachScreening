@@ -18,4 +18,20 @@ public static class PasswordScreeningValidatorServiceCollectionExtensions
 
         return services;
     }
+
+    public static IServiceCollection AddPasswordScreeningValidator<TUser>(
+        this IServiceCollection services,
+        Action<PasswordScreeningValidatorOptions> configureOptions)
+        where TUser : class
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(configureOptions);
+
+        services.Configure(configureOptions);
+
+        services.TryAddEnumerable(
+            ServiceDescriptor.Scoped<IPasswordValidator<TUser>, PasswordScreeningValidator<TUser>>());
+
+        return services;
+    }
 }

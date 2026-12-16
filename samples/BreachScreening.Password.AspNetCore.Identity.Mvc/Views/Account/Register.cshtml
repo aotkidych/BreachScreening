@@ -21,6 +21,13 @@
         <p>Password: <input type="password" name="Password" required /></p>
         <button type="submit">Register</button>
     </form>
-    <p><a href="/Account/Login">Login</a></p>
+    <h2>Register without password</h2>
+    <p>Use this to test AddPasswordAsync.</p>
+    <form method="post" action="/Account/RegisterWithoutPassword">
+        @Html.AntiForgeryToken()
+        <p>Email: <input type="email" name="Email" required /></p>
+        <button type="submit">Register without password</button>
+    </form>
+    <p><a href="/Account/Login">Login</a> | <a href="/Account/ForgotPassword">Forgot password?</a></p>
 </body>
 </html>

@@ -2,6 +2,7 @@ using BreachScreening.Password;
 using BreachScreening.Password.AspNetCore.Identity.Internal;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace BreachScreening.Password.AspNetCore.Identity.Tests.Internal;
 
@@ -21,7 +22,7 @@ public sealed class PasswordScreeningValidatorTests
     {
         var service = new StubPasswordScreeningService(PasswordScreeningResult.Breached(1));
         var logger = new RecordingLogger<PasswordScreeningValidator<TestUser>>();
-        var validator = new PasswordScreeningValidator<TestUser>(service, logger);
+        var validator = new PasswordScreeningValidator<TestUser>(service, logger: logger);
 
         IdentityResult result = await validator.ValidateAsync(null!, new TestUser(), password);
 
@@ -36,7 +37,7 @@ public sealed class PasswordScreeningValidatorTests
         const string password = "correct-horse-battery-staple";
         var service = new StubPasswordScreeningService(PasswordScreeningResult.NotBreached);
         var logger = new RecordingLogger<PasswordScreeningValidator<TestUser>>();
-        var validator = new PasswordScreeningValidator<TestUser>(service, logger);
+        var validator = new PasswordScreeningValidator<TestUser>(service, logger: logger);
 
         IdentityResult result = await validator.ValidateAsync(null!, new TestUser(), password);
 
@@ -52,7 +53,7 @@ public sealed class PasswordScreeningValidatorTests
         const string password = "s3cret-breached-password";
         var service = new StubPasswordScreeningService(PasswordScreeningResult.Breached(42));
         var logger = new RecordingLogger<PasswordScreeningValidator<TestUser>>();
-        var validator = new PasswordScreeningValidator<TestUser>(service, logger);
+        var validator = new PasswordScreeningValidator<TestUser>(service, logger: logger);
 
         IdentityResult result = await validator.ValidateAsync(null!, new TestUser(), password);
 
@@ -79,7 +80,7 @@ public sealed class PasswordScreeningValidatorTests
         const string password = "s3cret-unverified-password";
         var service = new StubPasswordScreeningService(PasswordScreeningResult.NotVerified(reason));
         var logger = new RecordingLogger<PasswordScreeningValidator<TestUser>>();
-        var validator = new PasswordScreeningValidator<TestUser>(service, logger);
+        var validator = new PasswordScreeningValidator<TestUser>(service, logger: logger);
 
         IdentityResult result = await validator.ValidateAsync(null!, new TestUser(), password);
 
@@ -103,12 +104,49 @@ public sealed class PasswordScreeningValidatorTests
         Assert.False(result.Succeeded);
     }
 
-    [Fact]
-    public async Task ValidateAsync_SuppressesInformationLog_WhenLoggerMinimumLevelIsWarning()
+    [Theory]
+    [InlineData(PasswordScreeningFailureReasons.Timeout)]
+    [InlineData(PasswordScreeningFailureReasons.Unavailable)]
+    [InlineData(PasswordScreeningFailureReasons.InvalidResponse)]
+    public async Task ValidateAsync_RejectsPasswordAndLogsWarning_WhenNotVerifiedAndConfiguredFailClosed(string reason)
     {
-        var service = new StubPasswordScreeningService(PasswordScreeningResult.Breached(1));
-        var logger = new RecordingLogger<PasswordScreeningValidator<TestUser>>(LogLevel.Warning);
-        var validator = new PasswordScreeningValidator<TestUser>(service, logger);
+        const string password = "s3cret-unverified-password";
+        var service = new StubPasswordScreeningService(PasswordScreeningResult.NotVerified(reason));
+        var options = Options.Create(new PasswordScreeningValidatorOptions
+        {
+            NotVerifiedBehavior = PasswordScreeningNotVerifiedBehavior.Reject
+        });
+        var logger = new RecordingLogger<PasswordScreeningValidator<TestUser>>();
+        var validator = new PasswordScreeningValidator<TestUser>(service, options, logger);
+
+        IdentityResult result = await validator.ValidateAsync(null!, new TestUser(), password);
+
+        Assert.False(result.Succeeded);
+        IdentityError error = Assert.Single(result.Errors);
+        Assert.Equal("PasswordScreeningUnavailable", error.Code);
+        Assert.Equal(
+            "The password could not be screened because the screening service is unavailable.",
+            error.Description);
+
+        LogEntry entry = Assert.Single(logger.Entries);
+        Assert.Equal(LogLevel.Warning, entry.Level);
+        Assert.Contains(reason, entry.Message);
+        Assert.Contains("fail-closed", entry.Message);
+        Assert.Null(entry.Exception);
+        Assert.DoesNotContain(password, entry.Message);
+    }
+
+    [Fact]
+    public async Task ValidateAsync_RejectsPasswordWithoutLogging_WhenNotVerifiedFailClosedAndLoggerFiltersWarnings()
+    {
+        var service = new StubPasswordScreeningService(
+            PasswordScreeningResult.NotVerified(PasswordScreeningFailureReasons.Unavailable));
+        var options = Options.Create(new PasswordScreeningValidatorOptions
+        {
+            NotVerifiedBehavior = PasswordScreeningNotVerifiedBehavior.Reject
+        });
+        var logger = new RecordingLogger<PasswordScreeningValidator<TestUser>>(LogLevel.Error);
+        var validator = new PasswordScreeningValidator<TestUser>(service, options, logger);
 
         IdentityResult result = await validator.ValidateAsync(null!, new TestUser(), "password");
 
@@ -116,7 +154,189 @@ public sealed class PasswordScreeningValidatorTests
         Assert.Empty(logger.Entries);
     }
 
-    private sealed class TestUser;
+    [Fact]
+    public void Constructor_ThrowsInvalidOperationException_WhenRequireChangeIsConfiguredWithoutUserState()
+    {
+        var service = new StubPasswordScreeningService(PasswordScreeningResult.NotBreached);
+        var options = Options.Create(new PasswordScreeningValidatorOptions
+        {
+            NotVerifiedBehavior = PasswordScreeningNotVerifiedBehavior.AllowAndRequireChange
+        });
+
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            new PasswordScreeningValidator<TestUser>(service, options));
+
+        Assert.Contains("IPasswordScreeningUserState", exception.Message);
+        Assert.Contains("AllowAndRequireChange", exception.Message);
+    }
+
+    [Fact]
+    public async Task ValidateAsync_WorksForUserWithoutInterface_WhenAllowPolicy()
+    {
+        var service = new StubPasswordScreeningService(
+            PasswordScreeningResult.NotVerified(PasswordScreeningFailureReasons.Unavailable));
+        var validator = new PasswordScreeningValidator<PlainUser>(service);
+
+        IdentityResult result = await validator.ValidateAsync(null!, new PlainUser(), "password");
+
+        Assert.True(result.Succeeded);
+    }
+
+    [Fact]
+    public async Task ValidateAsync_UsesCustomUserStateAdapter_ForUserWithoutInterface()
+    {
+        var service = new StubPasswordScreeningService(
+            PasswordScreeningResult.NotVerified(PasswordScreeningFailureReasons.Unavailable));
+        var options = Options.Create(new PasswordScreeningValidatorOptions
+        {
+            NotVerifiedBehavior = PasswordScreeningNotVerifiedBehavior.AllowAndRequireChange
+        });
+        var userState = new PlainUserState();
+        var user = new PlainUser();
+        var validator = new PasswordScreeningValidator<PlainUser>(
+            service,
+            options,
+            userState: userState);
+
+        IdentityResult result = await validator.ValidateAsync(null!, user, "password");
+
+        Assert.True(result.Succeeded);
+        Assert.True(userState.ChangeRequired);
+        Assert.Same(user, userState.LastUser);
+    }
+
+    [Theory]
+    [InlineData(PasswordScreeningFailureReasons.Timeout)]
+    [InlineData(PasswordScreeningFailureReasons.Unavailable)]
+    [InlineData(PasswordScreeningFailureReasons.InvalidResponse)]
+    public async Task ValidateAsync_AllowsPasswordMarksChangeRequiredAndLogsWarning_WhenNotVerifiedAndConfiguredRequireChange(
+        string reason)
+    {
+        const string password = "s3cret-unverified-password";
+        var service = new StubPasswordScreeningService(PasswordScreeningResult.NotVerified(reason));
+        var options = Options.Create(new PasswordScreeningValidatorOptions
+        {
+            NotVerifiedBehavior = PasswordScreeningNotVerifiedBehavior.AllowAndRequireChange
+        });
+        var logger = new RecordingLogger<PasswordScreeningValidator<TestUser>>();
+        var user = new TestUser();
+        var validator = new PasswordScreeningValidator<TestUser>(
+            service,
+            options,
+            logger,
+            new TestUserState());
+
+        IdentityResult result = await validator.ValidateAsync(null!, user, password);
+
+        Assert.True(result.Succeeded);
+        Assert.True(user.MustChangePassword);
+
+        LogEntry entry = Assert.Single(logger.Entries);
+        Assert.Equal(LogLevel.Warning, entry.Level);
+        Assert.Contains(reason, entry.Message);
+        Assert.Contains("requiring a password change", entry.Message);
+        Assert.Null(entry.Exception);
+        Assert.DoesNotContain(password, entry.Message);
+    }
+
+    [Fact]
+    public async Task ValidateAsync_ClearsMustChangePassword_WhenNotBreachedAndConfiguredRequireChange()
+    {
+        var service = new StubPasswordScreeningService(PasswordScreeningResult.NotBreached);
+        var options = Options.Create(new PasswordScreeningValidatorOptions
+        {
+            NotVerifiedBehavior = PasswordScreeningNotVerifiedBehavior.AllowAndRequireChange
+        });
+        var logger = new RecordingLogger<PasswordScreeningValidator<TestUser>>();
+        var user = new TestUser { MustChangePassword = true };
+        var validator = new PasswordScreeningValidator<TestUser>(
+            service,
+            options,
+            logger,
+            new TestUserState());
+
+        IdentityResult result = await validator.ValidateAsync(null!, user, "new-password");
+
+        Assert.True(result.Succeeded);
+        Assert.False(user.MustChangePassword);
+        Assert.Empty(logger.Entries);
+    }
+
+    [Fact]
+    public async Task ValidateAsync_DoesNotClearMustChangePassword_WhenBreachedAndConfiguredRequireChange()
+    {
+        var service = new StubPasswordScreeningService(PasswordScreeningResult.Breached(5));
+        var options = Options.Create(new PasswordScreeningValidatorOptions
+        {
+            NotVerifiedBehavior = PasswordScreeningNotVerifiedBehavior.AllowAndRequireChange
+        });
+        var logger = new RecordingLogger<PasswordScreeningValidator<TestUser>>();
+        var user = new TestUser { MustChangePassword = true };
+        var validator = new PasswordScreeningValidator<TestUser>(
+            service,
+            options,
+            logger,
+            new TestUserState());
+
+        IdentityResult result = await validator.ValidateAsync(null!, user, "password");
+
+        Assert.False(result.Succeeded);
+        Assert.True(user.MustChangePassword);
+    }
+
+    [Fact]
+    public async Task ValidateAsync_DoesNotModifyMustChangePassword_WhenAllowPolicyAndNotVerified()
+    {
+        var service = new StubPasswordScreeningService(
+            PasswordScreeningResult.NotVerified(PasswordScreeningFailureReasons.Unavailable));
+        var logger = new RecordingLogger<PasswordScreeningValidator<TestUser>>();
+        var user = new TestUser { MustChangePassword = true };
+        var validator = new PasswordScreeningValidator<TestUser>(service, logger: logger);
+
+        IdentityResult result = await validator.ValidateAsync(null!, user, "password");
+
+        Assert.True(result.Succeeded);
+        Assert.True(user.MustChangePassword);
+    }
+
+    [Fact]
+    public async Task ValidateAsync_SuppressesInformationLog_WhenLoggerMinimumLevelIsWarning()
+    {
+        var service = new StubPasswordScreeningService(PasswordScreeningResult.Breached(1));
+        var logger = new RecordingLogger<PasswordScreeningValidator<TestUser>>(LogLevel.Warning);
+        var validator = new PasswordScreeningValidator<TestUser>(service, logger: logger);
+
+        IdentityResult result = await validator.ValidateAsync(null!, new TestUser(), "password");
+
+        Assert.False(result.Succeeded);
+        Assert.Empty(logger.Entries);
+    }
+
+    private sealed class TestUser
+    {
+        public bool MustChangePassword { get; set; }
+    }
+
+    private sealed class TestUserState : IPasswordScreeningUserState<TestUser>
+    {
+        public void SetChangeRequired(TestUser user, bool required) =>
+            user.MustChangePassword = required;
+    }
+
+    private sealed class PlainUser;
+
+    private sealed class PlainUserState : IPasswordScreeningUserState<PlainUser>
+    {
+        public bool ChangeRequired { get; private set; }
+
+        public PlainUser? LastUser { get; private set; }
+
+        public void SetChangeRequired(PlainUser user, bool required)
+        {
+            LastUser = user;
+            ChangeRequired = required;
+        }
+    }
 
     private sealed class StubPasswordScreeningService(PasswordScreeningResult result)
         : IPasswordScreeningService

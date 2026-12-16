@@ -1,5 +1,8 @@
 using BreachScreening.Password.AspNetCore.Identity;
 using BreachScreening.Password.AspNetCore.Identity.Mvc.Data;
+using BreachScreening.Password.AspNetCore.Identity.Mvc.Filters;
+using BreachScreening.Password.AspNetCore.Identity.Mvc.Models;
+using BreachScreening.Password.AspNetCore.Identity.Mvc.Services;
 using BreachScreening.Password.Hibp;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -12,7 +15,7 @@ Directory.CreateDirectory(dataDirectory);
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseSqlite($"Data Source={Path.Combine(dataDirectory, "sample.db")}"));
 
-builder.Services.AddIdentity<IdentityUser, IdentityRole>(options =>
+builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options =>
     {
         // Relax complexity rules so the breached-password check is easy to try.
         options.Password.RequiredLength = 8;
@@ -21,7 +24,8 @@ builder.Services.AddIdentity<IdentityUser, IdentityRole>(options =>
         options.Password.RequireUppercase = false;
         options.Password.RequireNonAlphanumeric = false;
     })
-    .AddEntityFrameworkStores<AppDbContext>();
+    .AddEntityFrameworkStores<AppDbContext>()
+    .AddDefaultTokenProviders();
 
 builder.Services.AddHibpPasswordScreening(options =>
 {
@@ -29,9 +33,17 @@ builder.Services.AddHibpPasswordScreening(options =>
     options.UserAgent = "BreachScreening.Samples.Mvc/1.0";
 });
 
-builder.Services.AddPasswordScreeningValidator<IdentityUser>();
+builder.Services.AddScoped<IPasswordScreeningUserState<ApplicationUser>, ApplicationUserState>();
+builder.Services.AddPasswordScreeningValidator<ApplicationUser>(options =>
+{
+    options.NotVerifiedBehavior = PasswordScreeningNotVerifiedBehavior.AllowAndRequireChange;
+});
 
-builder.Services.AddControllersWithViews();
+builder.Services.AddScoped<RequirePasswordChangeFilter>();
+builder.Services.AddControllersWithViews(options =>
+{
+    options.Filters.AddService<RequirePasswordChangeFilter>();
+});
 
 var app = builder.Build();
 

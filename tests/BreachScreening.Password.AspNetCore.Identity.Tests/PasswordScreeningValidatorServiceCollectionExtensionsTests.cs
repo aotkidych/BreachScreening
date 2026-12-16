@@ -14,6 +14,9 @@ public sealed class PasswordScreeningValidatorServiceCollectionExtensionsTests
 
         Assert.Throws<ArgumentNullException>(() =>
             services!.AddPasswordScreeningValidator<TestUser>());
+
+        Assert.Throws<ArgumentNullException>(() =>
+            services!.AddPasswordScreeningValidator<TestUser>(_ => { }));
     }
 
     [Fact]
@@ -34,6 +37,98 @@ public sealed class PasswordScreeningValidatorServiceCollectionExtensionsTests
     }
 
     [Fact]
+    public async Task AddPasswordScreeningValidator_DefaultsToAllowPolicyWhenOptionsAreNotConfigured()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IPasswordScreeningService>(
+            new StubPasswordScreeningService(
+                PasswordScreeningResult.NotVerified(PasswordScreeningFailureReasons.Unavailable)));
+        services.AddPasswordScreeningValidator<TestUser>();
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        var validator = Assert.IsType<PasswordScreeningValidator<TestUser>>(
+            Assert.Single(provider.GetServices<IPasswordValidator<TestUser>>()));
+
+        IdentityResult result = await validator.ValidateAsync(null!, new TestUser(), "password");
+
+        Assert.True(result.Succeeded);
+    }
+
+    [Fact]
+    public void AddPasswordScreeningValidator_WithConfigureOptions_ThrowsArgumentNullException_WhenConfigureOptionsIsNull()
+    {
+        var services = new ServiceCollection();
+
+        Assert.Throws<ArgumentNullException>(() =>
+            services.AddPasswordScreeningValidator<TestUser>(null!));
+    }
+
+    [Fact]
+    public async Task AddPasswordScreeningValidator_AppliesConfiguredRejectPolicy()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IPasswordScreeningService>(
+            new StubPasswordScreeningService(
+                PasswordScreeningResult.NotVerified(PasswordScreeningFailureReasons.Unavailable)));
+        services.AddPasswordScreeningValidator<TestUser>(options =>
+            options.NotVerifiedBehavior = PasswordScreeningNotVerifiedBehavior.Reject);
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        var validators = provider.GetServices<IPasswordValidator<TestUser>>().ToList();
+
+        var validator = Assert.IsType<PasswordScreeningValidator<TestUser>>(Assert.Single(validators));
+        IdentityResult result = await validator.ValidateAsync(null!, new TestUser(), "password");
+
+        Assert.False(result.Succeeded);
+        IdentityError error = Assert.Single(result.Errors);
+        Assert.Equal("PasswordScreeningUnavailable", error.Code);
+    }
+
+    [Fact]
+    public async Task AddPasswordScreeningValidator_AppliesOptionsConfiguredSeparately()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IPasswordScreeningService>(
+            new StubPasswordScreeningService(
+                PasswordScreeningResult.NotVerified(PasswordScreeningFailureReasons.Timeout)));
+        services.AddPasswordScreeningValidator<TestUser>();
+        services.Configure<PasswordScreeningValidatorOptions>(options =>
+            options.NotVerifiedBehavior = PasswordScreeningNotVerifiedBehavior.Reject);
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        var validator = Assert.IsType<PasswordScreeningValidator<TestUser>>(
+            Assert.Single(provider.GetServices<IPasswordValidator<TestUser>>()));
+
+        IdentityResult result = await validator.ValidateAsync(null!, new TestUser(), "password");
+
+        Assert.False(result.Succeeded);
+        IdentityError error = Assert.Single(result.Errors);
+        Assert.Equal("PasswordScreeningUnavailable", error.Code);
+    }
+
+    [Fact]
+    public async Task AddPasswordScreeningValidator_AppliesConfiguredRequireChangePolicy()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IPasswordScreeningService>(
+            new StubPasswordScreeningService(
+                PasswordScreeningResult.NotVerified(PasswordScreeningFailureReasons.Unavailable)));
+        services.AddScoped<IPasswordScreeningUserState<TestUser>, TestUserState>();
+        services.AddPasswordScreeningValidator<TestUser>(options =>
+            options.NotVerifiedBehavior = PasswordScreeningNotVerifiedBehavior.AllowAndRequireChange);
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        var validator = Assert.IsType<PasswordScreeningValidator<TestUser>>(
+            Assert.Single(provider.GetServices<IPasswordValidator<TestUser>>()));
+        var user = new TestUser();
+
+        IdentityResult result = await validator.ValidateAsync(null!, user, "password");
+
+        Assert.True(result.Succeeded);
+        Assert.True(user.MustChangePassword);
+    }
+
+    [Fact]
     public void AddPasswordScreeningValidator_DoesNotRegisterDuplicateValidator()
     {
         var services = new ServiceCollection();
@@ -47,7 +142,16 @@ public sealed class PasswordScreeningValidatorServiceCollectionExtensionsTests
         Assert.Single(provider.GetServices<IPasswordValidator<TestUser>>());
     }
 
-    private sealed class TestUser;
+    private sealed class TestUser
+    {
+        public bool MustChangePassword { get; set; }
+    }
+
+    private sealed class TestUserState : IPasswordScreeningUserState<TestUser>
+    {
+        public void SetChangeRequired(TestUser user, bool required) =>
+            user.MustChangePassword = required;
+    }
 
     private sealed class StubPasswordScreeningService(PasswordScreeningResult result)
         : IPasswordScreeningService
