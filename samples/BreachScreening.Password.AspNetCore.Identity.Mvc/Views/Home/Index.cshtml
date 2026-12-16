@@ -1,0 +1,19 @@
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+@{
+    IdentityUser? user = await UserManager.GetUserAsync(User);
+}
+<!DOCTYPE html>
+<html>
+<head>
+    <title>BreachScreening MVC sample</title>
+</head>
+<body>
+    <h1>BreachScreening MVC sample</h1>
+    <p>Signed in as <strong>@user?.Email</strong></p>
+    <form method="post" action="/Account/Logout">
+        @Html.AntiForgeryToken()
+        <button type="submit">Logout</button>
+    </form>
+</body>
+</html>

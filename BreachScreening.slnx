@@ -1,0 +1,19 @@
+<Solution>
+  <Folder Name="/Solution Items/">
+    <File Path="src/Directory.Build.props" />
+    <File Path="Readme.md" />
+  </Folder>
+
+  <Folder Name="/src/">
+    <Project Path="src/BreachScreening.Password/BreachScreening.Password.csproj" />
+    <Project Path="src/BreachScreening.Password.AspNetCore.Identity/BreachScreening.Password.AspNetCore.Identity.csproj" />
+    <Project Path="src/BreachScreening.Password.Hibp/BreachScreening.Password.Hibp.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/BreachScreening.Password.AspNetCore.Identity.Tests/BreachScreening.Password.AspNetCore.Identity.Tests.csproj" />
+    <Project Path="tests/BreachScreening.Password.Hibp.Tests/BreachScreening.Password.Hibp.Tests.csproj" />
+  </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/BreachScreening.Password.AspNetCore.Identity.Mvc/BreachScreening.Password.AspNetCore.Identity.Mvc.csproj" />
+  </Folder>
+</Solution>

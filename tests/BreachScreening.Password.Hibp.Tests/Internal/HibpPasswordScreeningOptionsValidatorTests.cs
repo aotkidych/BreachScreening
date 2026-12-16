@@ -1,0 +1,200 @@
+using BreachScreening.Password.Hibp.Internal;
+using Microsoft.Extensions.Options;
+
+namespace BreachScreening.Password.Hibp.Tests.Internal;
+
+public sealed class HibpPasswordScreeningOptionsValidatorTests
+{
+    [Fact]
+    public void Validate_ThrowsArgumentNullException_WhenOptionsIsNull()
+    {
+        Assert.Throws<ArgumentNullException>(
+            () => HibpPasswordScreeningOptionsValidator.Validate(null!));
+    }
+
+    [Fact]
+    public void Validate_ThrowsArgumentException_WhenBaseAddressIsNull()
+    {
+        var options = CreateValidOptions();
+        options.BaseAddress = null!;
+
+        var exception = Assert.Throws<ArgumentException>(
+            () => HibpPasswordScreeningOptionsValidator.Validate(options));
+
+        Assert.Contains("BaseAddress", exception.Message);
+    }
+
+    [Fact]
+    public void Validate_ThrowsArgumentException_WhenBaseAddressIsRelative()
+    {
+        var options = CreateValidOptions();
+        options.BaseAddress = new Uri("relative/path", UriKind.Relative);
+
+        var exception = Assert.Throws<ArgumentException>(
+            () => HibpPasswordScreeningOptionsValidator.Validate(options));
+
+        Assert.Contains("BaseAddress", exception.Message);
+    }
+
+    [Theory]
+    [InlineData("ftp://example.com/")]
+    [InlineData("file:///tmp/hibp")]
+    public void Validate_ThrowsArgumentException_WhenBaseAddressSchemeIsNotHttpOrHttps(string address)
+    {
+        var options = CreateValidOptions();
+        options.BaseAddress = new Uri(address, UriKind.Absolute);
+
+        var exception = Assert.Throws<ArgumentException>(
+            () => HibpPasswordScreeningOptionsValidator.Validate(options));
+
+        Assert.Contains("BaseAddress", exception.Message);
+    }
+
+    [Theory]
+    [InlineData("http://localhost:8080/")]
+    [InlineData("https://api.pwnedpasswords.com/")]
+    public void Validate_AcceptsHttpAndHttpsBaseAddresses(string address)
+    {
+        var options = CreateValidOptions();
+        options.BaseAddress = new Uri(address, UriKind.Absolute);
+
+        HibpPasswordScreeningOptionsValidator.Validate(options);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Validate_ThrowsArgumentException_WhenUserAgentIsMissing(string? userAgent)
+    {
+        var options = CreateValidOptions();
+        options.UserAgent = userAgent!;
+
+        var exception = Assert.Throws<ArgumentException>(
+            () => HibpPasswordScreeningOptionsValidator.Validate(options));
+
+        Assert.Contains("UserAgent", exception.Message);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void Validate_ThrowsArgumentOutOfRangeException_WhenTimeoutIsNotPositive(int seconds)
+    {
+        var options = CreateValidOptions();
+        options.Timeout = TimeSpan.FromSeconds(seconds);
+
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => HibpPasswordScreeningOptionsValidator.Validate(options));
+    }
+
+    [Fact]
+    public void Validate_AcceptsInfiniteTimeout()
+    {
+        var options = CreateValidOptions();
+        options.Timeout = Timeout.InfiniteTimeSpan;
+
+        HibpPasswordScreeningOptionsValidator.Validate(options);
+    }
+
+    [Fact]
+    public void Validate_ThrowsArgumentOutOfRangeException_WhenHashAlgorithmIsUndefined()
+    {
+        var options = CreateValidOptions();
+        options.HashAlgorithm = (HibpHashAlgorithm)999;
+
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => HibpPasswordScreeningOptionsValidator.Validate(options));
+    }
+
+    [Theory]
+    [InlineData(HibpHashAlgorithm.Sha1, 0)]
+    [InlineData(HibpHashAlgorithm.Sha1, -1)]
+    [InlineData(HibpHashAlgorithm.Sha1, 40)]
+    [InlineData(HibpHashAlgorithm.Sha1, 41)]
+    [InlineData(HibpHashAlgorithm.Ntlm, 0)]
+    [InlineData(HibpHashAlgorithm.Ntlm, -1)]
+    [InlineData(HibpHashAlgorithm.Ntlm, 32)]
+    [InlineData(HibpHashAlgorithm.Ntlm, 33)]
+    public void Validate_ThrowsArgumentOutOfRangeException_WhenPrefixLengthIsOutOfRange(
+        HibpHashAlgorithm hashAlgorithm,
+        int prefixLength)
+    {
+        var options = CreateValidOptions();
+        options.HashAlgorithm = hashAlgorithm;
+        options.PrefixLength = prefixLength;
+
+        var exception = Assert.Throws<ArgumentOutOfRangeException>(
+            () => HibpPasswordScreeningOptionsValidator.Validate(options));
+
+        Assert.Contains("PrefixLength", exception.Message);
+    }
+
+    [Theory]
+    [InlineData(HibpHashAlgorithm.Sha1, 1)]
+    [InlineData(HibpHashAlgorithm.Sha1, 5)]
+    [InlineData(HibpHashAlgorithm.Sha1, 39)]
+    [InlineData(HibpHashAlgorithm.Ntlm, 1)]
+    [InlineData(HibpHashAlgorithm.Ntlm, 5)]
+    [InlineData(HibpHashAlgorithm.Ntlm, 31)]
+    public void Validate_AcceptsPrefixLengthWithinHashLength(
+        HibpHashAlgorithm hashAlgorithm,
+        int prefixLength)
+    {
+        var options = CreateValidOptions();
+        options.HashAlgorithm = hashAlgorithm;
+        options.PrefixLength = prefixLength;
+
+        HibpPasswordScreeningOptionsValidator.Validate(options);
+    }
+
+    [Fact]
+    public void Validate_AcceptsDefaultOptions()
+    {
+        HibpPasswordScreeningOptionsValidator.Validate(CreateValidOptions());
+    }
+
+    [Fact]
+    public void Validate_Instance_ReturnsFailed_WhenOptionsIsNull()
+    {
+        var validator = new HibpPasswordScreeningOptionsValidator();
+
+        ValidateOptionsResult result = validator.Validate(null, null!);
+
+        Assert.True(result.Failed);
+        Assert.False(result.Succeeded);
+        Assert.Equal("HibpPasswordScreeningOptions must not be null.", result.FailureMessage);
+    }
+
+    [Fact]
+    public void Validate_Instance_ReturnsFailed_WhenValidationFails()
+    {
+        var options = CreateValidOptions();
+        options.UserAgent = " ";
+        var validator = new HibpPasswordScreeningOptionsValidator();
+
+        ValidateOptionsResult result = validator.Validate(null, options);
+
+        Assert.True(result.Failed);
+        Assert.False(result.Succeeded);
+        string message = Assert.IsType<string>(result.FailureMessage);
+        Assert.Contains("UserAgent must be provided.", message);
+    }
+
+    [Fact]
+    public void Validate_Instance_ReturnsSuccess_WhenOptionsAreValid()
+    {
+        var validator = new HibpPasswordScreeningOptionsValidator();
+
+        ValidateOptionsResult result = validator.Validate(null, CreateValidOptions());
+
+        Assert.True(result.Succeeded);
+        Assert.False(result.Failed);
+    }
+
+    private static HibpPasswordScreeningOptions CreateValidOptions() => new()
+    {
+        BaseAddress = new Uri("https://api.pwnedpasswords.com/"),
+        UserAgent = "BreachScreening.Tests/1.0"
+    };
+}
