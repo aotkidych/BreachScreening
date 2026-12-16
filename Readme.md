@@ -117,3 +117,37 @@ builder.Services
 ```
 
 Set `HibpPasswordScreeningOptions.Timeout` higher than the resilience total timeout so the pipeline can retry before the service times out. If all attempts fail or time out, screening returns `NotVerified` and the Identity policy decides whether to allow, reject, or require a password change.
+
+## Optional response caching
+
+Reference `BreachScreening.Password.Hibp.Cache` and register FusionCache support:
+
+```csharp
+using BreachScreening.Password.Hibp.Cache;
+using Microsoft.Extensions.Caching.Memory;
+using ZiggyCreatures.Caching.Fusion;
+
+// Bound from configuration on the client side (for example "HibpRangeCache" section).
+long memoryEntryLimit = configuration.GetValue<long?>("HibpRangeCache:MemoryEntryLimit") ?? 10_000;
+TimeSpan duration = configuration.GetValue<TimeSpan?>("HibpRangeCache:Duration") ?? TimeSpan.FromHours(12);
+string keyPrefix = configuration["HibpRangeCache:KeyPrefix"]
+    ?? HibpRangeCacheOptions.DefaultKeyPrefix;
+
+services.AddMemoryCache(memoryCacheOptions =>
+{
+    memoryCacheOptions.SizeLimit = memoryEntryLimit;
+});
+
+services.AddHibpRangeCache(options =>
+{
+    options.KeyPrefix = keyPrefix;
+})
+.WithRegisteredMemoryCache()
+.WithDefaultEntryOptions(entryOptions =>
+{
+    entryOptions.Duration = duration;
+    entryOptions.Size = 1; // One unit per cached range entry.
+});
+```
+
+`AddHibpRangeCache` returns `IFusionCacheBuilder`, so FusionCache configuration such as entry duration and memory limits is left to the client and can be chained with any `IFusionCacheBuilder` extension. With `Size = 1`, `MemoryCacheOptions.SizeLimit` limits the number of cached range entries; alternatively use `.WithMemoryCache(...)` to supply a dedicated `IMemoryCache` instance. It adds a caching `DelegatingHandler` to the named HIBP `HttpClient` (`HibpPasswordScreeningServiceCollectionExtensions.HttpClientName`). The handler caches range responses keyed by request URI and the `Add-Padding` header, sends `If-None-Match` / `If-Modified-Since` from cached `ETag` / `Last-Modified` values, turns `304 Not Modified` into a synthetic `200 OK` using the cached body, and buffers and caches successful responses. Register it either before or after `AddHibpPasswordScreening`.

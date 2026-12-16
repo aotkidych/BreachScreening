@@ -2,12 +2,18 @@ using System.Net;
 using BreachScreening.Password.Hibp.Internal;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace BreachScreening.Password.Hibp;
 
 public static class HibpPasswordScreeningServiceCollectionExtensions
 {
+    /// <summary>
+    /// Name of the named <see cref="HttpClient"/> used by the HIBP password screening service.
+    /// </summary>
+    public const string HttpClientName = "BreachScreening.Password.Hibp";
+
     public static IHttpClientBuilder AddHibpPasswordScreening(
         this IServiceCollection services,
         Action<HibpPasswordScreeningOptions> configureOptions)
@@ -29,11 +35,20 @@ public static class HibpPasswordScreeningServiceCollectionExtensions
 
         services.TryAddSingleton<HibpPasswordScreeningMetrics>();
 
-        return services
-            .AddHttpClient<IPasswordScreeningService, HibpPasswordScreeningService>()
+        IHttpClientBuilder httpClientBuilder = services
+            .AddHttpClient(HttpClientName)
             .ConfigurePrimaryHttpMessageHandler(static () => new SocketsHttpHandler
             {
                 AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
             });
+
+        services.AddTransient<IPasswordScreeningService>(static provider =>
+            new HibpPasswordScreeningService(
+                provider.GetRequiredService<IHttpClientFactory>().CreateClient(HttpClientName),
+                provider.GetRequiredService<HibpPasswordScreeningOptions>(),
+                provider.GetRequiredService<HibpPasswordScreeningMetrics>(),
+                provider.GetService<ILogger<HibpPasswordScreeningService>>()));
+
+        return httpClientBuilder;
     }
 }

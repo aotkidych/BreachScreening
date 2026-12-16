@@ -106,7 +106,7 @@ public sealed class HibpPasswordScreeningServiceCollectionExtensionsTests
 
         Assert.NotNull(builder);
         Assert.NotNull(builder.Services);
-        Assert.False(string.IsNullOrWhiteSpace(builder.Name));
+        Assert.Equal(HibpPasswordScreeningServiceCollectionExtensions.HttpClientName, builder.Name);
     }
 
     [Fact]

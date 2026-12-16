@@ -1,0 +1,137 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text;
+using BreachScreening.Password.Hibp.Cache;
+using BreachScreening.Password.Hibp.Cache.Internal;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using ZiggyCreatures.Caching.Fusion;
+
+namespace BreachScreening.Password.Hibp.Cache.Tests;
+
+public sealed class CachingHibpRangeHandlerTests
+{
+    [Fact]
+    public void CachingHibpRangeHandler_ThrowsArgumentNullException_WhenCacheIsNull()
+    {
+        Assert.Throws<ArgumentNullException>(() =>
+            new CachingHibpRangeHandler(null!));
+    }
+
+    [Fact]
+    public async Task SendAsync_KeysCacheByRequestUriAndAddPaddingHeader()
+    {
+        var services = new ServiceCollection();
+        services.AddHibpRangeCache(options => options.KeyPrefix = "test:");
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        var cache = provider.GetRequiredService<IFusionCache>();
+        var inner = new StubHttpMessageHandler((index, _) => index switch
+        {
+            0 => OkWithValidators("Alpha:1", "\"etag-a\""),
+            1 => OkWithValidators("Beta:2", "\"etag-b\""),
+            _ => new HttpResponseMessage(HttpStatusCode.NotModified)
+        });
+        var handler = new CachingHibpRangeHandler(
+            cache,
+            Options.Create(new HibpRangeCacheOptions { KeyPrefix = "test:" }))
+        {
+            InnerHandler = inner
+        };
+        using var client = new HttpClient(handler);
+        var uri = new Uri("https://example.com/range/ABCDE");
+
+        string firstBody = await SendAsync(client, uri, addPadding: true);
+        string secondBody = await SendAsync(client, uri, addPadding: false);
+        string thirdBody = await SendAsync(client, uri, addPadding: true);
+
+        Assert.Equal("Alpha:1", firstBody);
+        Assert.Equal("Beta:2", secondBody);
+        Assert.Equal("Alpha:1", thirdBody);
+        Assert.Equal(3, inner.CallCount);
+        Assert.Null(inner.IfNoneMatches[0]);
+        Assert.Null(inner.IfNoneMatches[1]);
+        Assert.Equal("\"etag-a\"", inner.IfNoneMatches[2]);
+
+        HibpRangeCacheEntry? padded = await cache.GetOrDefaultAsync<HibpRangeCacheEntry?>(
+            $"test:{uri.AbsoluteUri}|true",
+            defaultValue: null);
+        HibpRangeCacheEntry? unpadded = await cache.GetOrDefaultAsync<HibpRangeCacheEntry?>(
+            $"test:{uri.AbsoluteUri}|false",
+            defaultValue: null);
+
+        Assert.NotNull(padded);
+        Assert.Equal("Alpha:1", Encoding.UTF8.GetString(padded.Body));
+        Assert.NotNull(unpadded);
+        Assert.Equal("Beta:2", Encoding.UTF8.GetString(unpadded.Body));
+    }
+
+    [Fact]
+    public async Task SendAsync_ReturnsNotModified_WhenResponseIsNotModifiedWithoutCachedEntry()
+    {
+        var services = new ServiceCollection();
+        services.AddHibpRangeCache();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        var cache = provider.GetRequiredService<IFusionCache>();
+        var handler = new CachingHibpRangeHandler(cache)
+        {
+            InnerHandler = new StubHttpMessageHandler((_, _) =>
+                new HttpResponseMessage(HttpStatusCode.NotModified))
+        };
+        using var client = new HttpClient(handler);
+
+        using HttpResponseMessage response = await client.GetAsync(
+            new Uri("https://example.com/range/ABCDE"));
+
+        Assert.Equal(HttpStatusCode.NotModified, response.StatusCode);
+    }
+
+    private static async Task<string> SendAsync(HttpClient client, Uri uri, bool addPadding)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+        if (addPadding)
+        {
+            request.Headers.Add("Add-Padding", "true");
+        }
+
+        using HttpResponseMessage response = await client.SendAsync(request);
+        return await response.Content.ReadAsStringAsync();
+    }
+
+    private static HttpResponseMessage OkWithValidators(string body, string etag)
+    {
+        var response = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(body, Encoding.UTF8)
+        };
+        response.Headers.ETag = new EntityTagHeaderValue(etag);
+        return response;
+    }
+
+    private sealed class StubHttpMessageHandler : HttpMessageHandler
+    {
+        private readonly Func<int, HttpRequestMessage, HttpResponseMessage> _respond;
+
+        public StubHttpMessageHandler(Func<int, HttpRequestMessage, HttpResponseMessage> respond)
+        {
+            _respond = respond;
+        }
+
+        public int CallCount { get; private set; }
+
+        public List<string?> IfNoneMatches { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            int index = CallCount;
+            CallCount++;
+            IfNoneMatches.Add(
+                request.Headers.TryGetValues("If-None-Match", out IEnumerable<string>? values)
+                    ? string.Join(",", values)
+                    : null);
+
+            return Task.FromResult(_respond(index, request));
+        }
+    }
+}
