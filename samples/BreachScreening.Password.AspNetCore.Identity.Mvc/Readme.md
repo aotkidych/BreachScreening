@@ -12,6 +12,26 @@ Open the URL shown in the console (default `http://localhost:5000`).
 
 The sample configures `Microsoft.Extensions.Http.Resilience` (Polly-based standard resilience handler) on the HIBP `HttpClient`: retries, per-attempt and total timeouts, circuit breaker, and rate limiter. The HIBP service timeout is set higher than the resilience total timeout so the pipeline controls retries and timeouts.
 
+## OpenTelemetry
+
+`appsettings.json` configures an OTLP/gRPC exporter:
+
+```json
+"Otel": {
+  "CollectorEndpoint": "http://localhost:4317"
+}
+```
+
+When `Otel:CollectorEndpoint` is set, the sample exports both logs and metrics to the collector:
+
+- Logs from `ILogger` (including BreachScreening library logs, filtered by the `Logging` section) with formatted messages and scopes included.
+- Metrics from the meter named by `HibpPasswordScreeningDiagnostics.MeterName` (`BreachScreening.Password.Hibp`):
+  - `password_screening.requests` — tags `algorithm`, `outcome`
+  - `password_screening.duration` — tags `algorithm`, `outcome`
+  - `password_screening.not_verified` — tags `algorithm`, `reason`
+
+Run an OpenTelemetry Collector listening for OTLP gRPC on `4317`, start the sample, trigger a registration/password validation, and inspect the emitted logs and metrics. Remove the `Otel` section to disable export.
+
 ## Manual tests
 
 Use `password` as the breached password. Use any unique 8+ character password as the safe password.

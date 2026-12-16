@@ -5,8 +5,6 @@ namespace BreachScreening.Password.Hibp.Internal;
 
 internal sealed class HibpPasswordScreeningMetrics : IDisposable
 {
-    public const string MeterName = "BreachScreening.Password.Hibp";
-
     private readonly Meter _meter;
     private readonly Counter<long> _requests;
     private readonly Histogram<double> _duration;
@@ -15,7 +13,7 @@ internal sealed class HibpPasswordScreeningMetrics : IDisposable
     public HibpPasswordScreeningMetrics()
     {
         _meter = new Meter(
-            MeterName,
+            HibpPasswordScreeningDiagnostics.MeterName,
             typeof(HibpPasswordScreeningMetrics).Assembly.GetName().Version?.ToString());
 
         _requests = _meter.CreateCounter<long>(

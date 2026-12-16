@@ -6,9 +6,37 @@ using BreachScreening.Password.AspNetCore.Identity.Mvc.Services;
 using BreachScreening.Password.Hibp;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Http.Resilience;
+using OpenTelemetry.Exporter;
+using OpenTelemetry.Logs;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Resources;
 
 var builder = WebApplication.CreateBuilder(args);
+
+string? otlpEndpoint = builder.Configuration["Otel:CollectorEndpoint"];
+if (!string.IsNullOrWhiteSpace(otlpEndpoint))
+{
+    builder.Services.AddOpenTelemetry()
+        .ConfigureResource(resource => resource.AddService("BreachScreening.Samples.Mvc"))
+        .WithLogging(
+            logging => logging.AddOtlpExporter(options =>
+            {
+                options.Endpoint = new Uri(otlpEndpoint, UriKind.Absolute);
+                options.Protocol = OtlpExportProtocol.Grpc;
+            }),
+            loggingOptions =>
+            {
+                loggingOptions.IncludeFormattedMessage = true;
+                loggingOptions.IncludeScopes = true;
+            })
+        .WithMetrics(metrics => metrics
+            .AddMeter(HibpPasswordScreeningDiagnostics.MeterName)
+            .AddOtlpExporter(options =>
+            {
+                options.Endpoint = new Uri(otlpEndpoint, UriKind.Absolute);
+                options.Protocol = OtlpExportProtocol.Grpc;
+            }));
+}
 
 string dataDirectory = Path.Combine(builder.Environment.ContentRootPath, "App_Data");
 Directory.CreateDirectory(dataDirectory);

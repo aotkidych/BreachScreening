@@ -56,9 +56,28 @@ services.AddPasswordScreeningValidator<ApplicationUser>(options =>
 
 With `AllowAndRequireChange`, `NotVerified` calls `SetChangeRequired(user, true)` on the adapter and returns success; a later verified `NotBreached` password validation calls `SetChangeRequired(user, false)`. Enforcing the flag (for example redirecting signed-in users to a change-password page) is left to the host. Use a custom adapter for stock `IdentityUser` or any other state mechanism (claims, separate table, etc.).
 
+## Metrics
+
+The HIBP provider emits metrics on the `HibpPasswordScreeningDiagnostics.MeterName` meter (`BreachScreening.Password.Hibp`), controlled by `HibpPasswordScreeningOptions.EnableMetrics` (default `true`):
+
+- `password_screening.requests` — counter, tags `algorithm`, `outcome`
+- `password_screening.duration` — histogram in seconds, tags `algorithm`, `outcome`
+- `password_screening.not_verified` — counter, tags `algorithm`, `reason`
+
+Subscribe with OpenTelemetry:
+
+```csharp
+using BreachScreening.Password.Hibp;
+
+builder.Services.AddOpenTelemetry()
+    .WithMetrics(metrics => metrics
+        .AddMeter(HibpPasswordScreeningDiagnostics.MeterName)
+        .AddOtlpExporter());
+```
+
 ## Logging
 
-The library logs through `ILogger<T>` when the host configures logging and falls back to `NullLogger<T>` when it does not. Control output with standard log category filters:
+The library logs through `ILogger<T>` when the host configures logging and falls back to `NullLogger<T>` when it does not. Control output with standard log category filters. Because it uses standard `ILogger<T>` categories, OpenTelemetry logging exporters collect the logs automatically when configured by the host.
 
 ```json
 {

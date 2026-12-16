@@ -17,7 +17,7 @@ internal sealed class MetricsCapture : IDisposable
     {
         _listener.InstrumentPublished = (instrument, listener) =>
         {
-            if (instrument.Meter.Name == HibpPasswordScreeningMetrics.MeterName)
+            if (instrument.Meter.Name == HibpPasswordScreeningDiagnostics.MeterName)
             {
                 PublishedInstruments.Add((instrument.Meter.Name, instrument.Name, instrument.Unit));
                 listener.EnableMeasurementEvents(instrument);

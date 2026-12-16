@@ -14,15 +14,15 @@ public sealed class HibpPasswordScreeningMetricsTests
 
         Assert.Equal(3, capture.PublishedInstruments.Count);
         Assert.Contains(capture.PublishedInstruments, i =>
-            i.MeterName == HibpPasswordScreeningMetrics.MeterName
+            i.MeterName == HibpPasswordScreeningDiagnostics.MeterName
             && i.Name == "password_screening.requests"
             && i.Unit == "{request}");
         Assert.Contains(capture.PublishedInstruments, i =>
-            i.MeterName == HibpPasswordScreeningMetrics.MeterName
+            i.MeterName == HibpPasswordScreeningDiagnostics.MeterName
             && i.Name == "password_screening.duration"
             && i.Unit == "s");
         Assert.Contains(capture.PublishedInstruments, i =>
-            i.MeterName == HibpPasswordScreeningMetrics.MeterName
+            i.MeterName == HibpPasswordScreeningDiagnostics.MeterName
             && i.Name == "password_screening.not_verified"
             && i.Unit == "{request}");
     }
