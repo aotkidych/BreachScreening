@@ -52,11 +52,39 @@ public sealed class HibpPasswordScreeningOptionsValidatorTests
 
     [Theory]
     [InlineData("http://localhost:8080/")]
-    [InlineData("https://api.pwnedpasswords.com/")]
-    public void Validate_AcceptsHttpAndHttpsBaseAddresses(string address)
+    [InlineData("http://api.pwnedpasswords.com/")]
+    public void Validate_ThrowsArgumentException_WhenBaseAddressIsHttpAndInsecureHttpIsNotAllowed(
+        string address)
     {
         var options = CreateValidOptions();
         options.BaseAddress = new Uri(address, UriKind.Absolute);
+        options.AllowInsecureHttp = false;
+
+        var exception = Assert.Throws<ArgumentException>(
+            () => HibpPasswordScreeningOptionsValidator.Validate(options));
+
+        Assert.Contains("HTTPS", exception.Message);
+        Assert.Contains("AllowInsecureHttp", exception.Message);
+        Assert.Contains("BaseAddress", exception.Message);
+    }
+
+    [Fact]
+    public void Validate_AcceptsHttpsBaseAddress()
+    {
+        var options = CreateValidOptions();
+        options.BaseAddress = new Uri("https://api.pwnedpasswords.com/", UriKind.Absolute);
+
+        HibpPasswordScreeningOptionsValidator.Validate(options);
+    }
+
+    [Theory]
+    [InlineData("http://localhost:8080/")]
+    [InlineData("http://api.pwnedpasswords.com/")]
+    public void Validate_AcceptsHttpBaseAddress_WhenAllowInsecureHttpIsEnabled(string address)
+    {
+        var options = CreateValidOptions();
+        options.BaseAddress = new Uri(address, UriKind.Absolute);
+        options.AllowInsecureHttp = true;
 
         HibpPasswordScreeningOptionsValidator.Validate(options);
     }

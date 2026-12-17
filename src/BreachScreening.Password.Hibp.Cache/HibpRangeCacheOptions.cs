@@ -41,7 +41,13 @@ public sealed class HibpRangeCacheOptions
     public int MaxEntries { get; set; } = 1024;
 
     /// <summary>
-    /// How long cached entries are retained before expiring. Defaults to 12 hours.
+    /// How long cached entries are considered fresh. Defaults to 12 hours.
     /// </summary>
     public TimeSpan Duration { get; set; } = TimeSpan.FromHours(12);
+
+    /// <summary>
+    /// How long expired entries are retained so they can still be served if HIBP is unreachable.
+    /// Defaults to 7 days. Must be greater than or equal to <see cref="Duration"/>.
+    /// </summary>
+    public TimeSpan FailSafeMaxDuration { get; set; } = TimeSpan.FromDays(7);
 }

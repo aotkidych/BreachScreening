@@ -11,6 +11,7 @@ using OpenTelemetry.Exporter;
 using OpenTelemetry.Logs;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
+using ZiggyCreatures.Caching.Fusion;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -31,7 +32,16 @@ if (!string.IsNullOrWhiteSpace(otlpEndpoint))
                 loggingOptions.IncludeScopes = true;
             })
         .WithMetrics(metrics => metrics
-            .AddMeter(HibpPasswordScreeningDiagnostics.MeterName)
+            .AddMeter(
+                HibpPasswordScreeningDiagnostics.MeterName,
+                HibpRangeCacheDiagnostics.MeterName,
+                // Built-in HttpClient metrics: HIBP http.client.request.duration
+                // measurements carry http.client.name = BreachScreening.Password.Hibp.
+                "System.Net.Http",
+                // FusionCache meters: high-level operations/hit/miss, plus the
+                // memory-level hit/miss/evict counters used by the HIBP range cache.
+                FusionCacheDiagnostics.MeterName,
+                FusionCacheDiagnostics.MeterNameMemoryLevel)
             .AddOtlpExporter(options =>
             {
                 options.Endpoint = new Uri(otlpEndpoint, UriKind.Absolute);

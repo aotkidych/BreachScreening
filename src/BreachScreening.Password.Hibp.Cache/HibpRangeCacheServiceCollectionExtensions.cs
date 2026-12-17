@@ -48,6 +48,7 @@ public static class HibpRangeCacheServiceCollectionExtensions
                 });
             });
 
+        services.TryAddSingleton<HibpRangeCacheMetrics>();
         services.TryAddTransient<CachingHibpRangeHandler>();
         services
             .AddHttpClient(HibpPasswordScreeningServiceCollectionExtensions.HttpClientName)
@@ -63,6 +64,12 @@ public static class HibpRangeCacheServiceCollectionExtensions
 
                 options.DefaultEntryOptions.Duration = cacheOptions.Duration;
                 options.DefaultEntryOptions.Size = 1;
+
+                // Keep logically expired entries retained longer and readable, so the handler
+                // can explicitly serve the cached body when HIBP is unreachable.
+                options.DefaultEntryOptions.IsFailSafeEnabled = true;
+                options.DefaultEntryOptions.FailSafeMaxDuration = cacheOptions.FailSafeMaxDuration;
+                options.DefaultEntryOptions.AllowStaleOnReadOnly = true;
             });
     }
 }

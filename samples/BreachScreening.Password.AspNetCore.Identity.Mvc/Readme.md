@@ -41,6 +41,8 @@ The sample also enables optional HIBP range caching via `BreachScreening.Passwor
 }
 ```
 
+The cache package emits its `hibp_range_cache.*` counters on the `BreachScreening.Password.Hibp.Cache` meter, which `Program.cs` subscribes to via `HibpRangeCacheDiagnostics.MeterName`.
+
 The library creates a dedicated `MemoryCache` and named FusionCache for HIBP ranges, isolated from the host's `IMemoryCache` and default `IFusionCache`. The dedicated cache is limited to `1024` entries (`Size = 1` per cached range). When full, `MemoryCache` evicts existing entries using its compaction rules; a later request for an evicted range simply misses the cache, performs an unconditional HIBP GET, and repopulates the entry. There is no error, but heavy churn over more than 1024 distinct prefixes reduces cache effectiveness and increases full range downloads.
 
 The sample binds `Hibp:RangeCache` to `HibpRangeCacheOptions` via `AddHibpRangeCache`; the library registers validation on startup: `KeyPrefix` must be non-empty, `MaxEntries` must be between `1` and `1,000,000`, and `Duration` must be positive and no longer than `365` days. Invalid configuration fails application startup with an `OptionsValidationException`.
@@ -64,6 +66,18 @@ When `Otel:CollectorEndpoint` is set, the sample exports both logs and metrics t
   - `password_screening.requests` — tags `algorithm`, `outcome`
   - `password_screening.duration` — tags `algorithm`, `outcome`
   - `password_screening.not_verified` — tags `algorithm`, `reason`
+- Metrics from the meter named by `HibpRangeCacheDiagnostics.MeterName` (`BreachScreening.Password.Hibp.Cache`):
+  - `hibp_range_cache.requests` — tags `outcome` (`miss`, `revalidated`, `refreshed`, `not_cacheable`, `bypass`)
+  - `hibp_range_cache.bytes_saved` — response body bytes served from the cache on `revalidated`
+- Built-in `System.Net.Http` meter (subscribed in `Program.cs`):
+  - `http.client.request.duration` — standard HTTP client duration histogram; HIBP attempts carry `http.client.name` = `BreachScreening.Password.Hibp` (`HibpPasswordScreeningDiagnostics.HttpClientNameTag`) so they can be separated from other `HttpClient` instances
+- FusionCache metrics from its own meters, subscribed in `Program.cs` via `FusionCacheDiagnostics`:
+  - `ZiggyCreatures.Caching.Fusion` (`FusionCacheDiagnostics.MeterName`) — high-level operations per cache: `fusioncache.cache.get_or_default`, `fusioncache.cache.hit`, `fusioncache.cache.miss`, `fusioncache.cache.set`, and others
+  - `ZiggyCreatures.Caching.Fusion.Memory` (`FusionCacheDiagnostics.MeterNameMemoryLevel`) — memory-level counters: `fusioncache.memory.hit`, `fusioncache.memory.miss`, `fusioncache.memory.evict`, and others
+
+The `http.client.name` enrichment applies only to `http.client.request.duration`; other `System.Net.Http` instruments (active requests, connection metrics) carry no named-client tag.
+
+The HIBP range cache has the FusionCache name `BreachScreening.Password.Hibp.RangeCache` (`HibpRangeCacheOptions.CacheName`), so filter FusionCache metrics by the `fusioncache.cache.name` tag to isolate its storage hit/miss and eviction counters. FusionCache emits these metrics only when its meter names are added to the OpenTelemetry subscription; unlike the cache package's own counters there is no enable/disable option on the cache. If you later add a distributed cache (L2) or backplane, also add `FusionCacheDiagnostics.MeterNameDistributedLevel` / `FusionCacheDiagnostics.MeterNameBackplane`. Alternatively, reference the `ZiggyCreatures.FusionCache.OpenTelemetry` package and call `.AddFusionCacheInstrumentation(...)` instead of adding the meter names manually.
 
 Run an OpenTelemetry Collector listening for OTLP gRPC on `4317`, start the sample, trigger a registration/password validation, and inspect the emitted logs and metrics. Remove the `Otel` section to disable export.
 

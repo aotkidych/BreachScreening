@@ -12,15 +12,16 @@ internal sealed class NtlmPasswordHasher : IHibpPasswordHasher
         ArgumentNullException.ThrowIfNull(password);
 
         byte[] buffer = Encoding.Unicode.GetBytes(password);
+        Span<byte> hash = stackalloc byte[Md4.HashSizeInBytes];
         try
         {
-            Span<byte> hash = stackalloc byte[Md4.HashSizeInBytes];
             Md4.Hash(buffer, hash);
 
             return Convert.ToHexString(hash);
         }
         finally
         {
+            CryptographicOperations.ZeroMemory(hash);
             CryptographicOperations.ZeroMemory(buffer);
         }
     }

@@ -9,7 +9,7 @@ public sealed class HibpRangeUriBuilderTests
     [InlineData("https://api.pwnedpasswords.com", "https://api.pwnedpasswords.com/range/ABCDE")]
     [InlineData("https://api.pwnedpasswords.com/hibp", "https://api.pwnedpasswords.com/hibp/range/ABCDE")]
     [InlineData("https://api.pwnedpasswords.com/hibp/", "https://api.pwnedpasswords.com/hibp/range/ABCDE")]
-    [InlineData("http://localhost:8080/proxy/hibp", "http://localhost:8080/proxy/hibp/range/ABCDE")]
+    [InlineData("https://localhost:8443/proxy/hibp", "https://localhost:8443/proxy/hibp/range/ABCDE")]
     public void Build_Sha1_ResolvesRangeEndpoint(string baseAddress, string expected)
     {
         var builder = new HibpRangeUriBuilder(CreateOptions(baseAddress));

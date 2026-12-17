@@ -42,6 +42,13 @@ internal sealed class HibpPasswordScreeningOptionsValidator
                 nameof(options));
         }
 
+        if (options.BaseAddress.Scheme == Uri.UriSchemeHttp && !options.AllowInsecureHttp)
+        {
+            throw new ArgumentException(
+                "BaseAddress must use HTTPS. Set AllowInsecureHttp to true to allow plain HTTP.",
+                nameof(options));
+        }
+
         if (string.IsNullOrWhiteSpace(options.UserAgent))
         {
             throw new ArgumentException("UserAgent must be provided.", nameof(options));

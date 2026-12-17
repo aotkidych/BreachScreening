@@ -105,6 +105,42 @@ public sealed class HibpRangeSuffixMatcherTests
     }
 
     [Fact]
+    public async Task MatchAsync_SkipsOverlongLine_AndStillMatchesLaterValidLine()
+    {
+        string body =
+            $"{new string('A', HibpRangeSuffixMatcher.MaxLineLength + 1)}\r\n{DefaultSuffix}:4";
+
+        PasswordScreeningResult result = await MatchAsync(body);
+
+        Assert.Equal(PasswordScreeningStatus.Breached, result.Status);
+        Assert.Equal(4, result.Occurrences);
+    }
+
+    [Fact]
+    public async Task MatchAsync_HandlesCarriageReturnOnlyLineEndings()
+    {
+        PasswordScreeningResult result = await MatchAsync($"FGHIJ:2\r{DefaultSuffix}:3");
+
+        Assert.Equal(PasswordScreeningStatus.Breached, result.Status);
+        Assert.Equal(3, result.Occurrences);
+    }
+
+    [Fact]
+    public async Task MatchAsync_ReturnsNotVerifiedInvalidResponse_WhenResponseExceedsMaximumLength()
+    {
+        var body = new StringBuilder();
+        while (body.Length <= HibpRangeSuffixMatcher.MaxResponseChars)
+        {
+            body.Append("FGHIJ:1\r\n");
+        }
+
+        PasswordScreeningResult result = await MatchAsync(body.ToString());
+
+        Assert.Equal(PasswordScreeningStatus.NotVerified, result.Status);
+        Assert.Equal(PasswordScreeningFailureReasons.InvalidResponse, result.FailureReason);
+    }
+
+    [Fact]
     public async Task MatchAsync_LeavesResponseStreamOpen()
     {
         await using var stream = new MemoryStream(Encoding.UTF8.GetBytes($"{DefaultSuffix}:4"));

@@ -32,6 +32,42 @@ public sealed class PasswordScreeningValidatorTests
     }
 
     [Fact]
+    public async Task ValidateAsync_RejectsPasswordAndLogsWarning_WhenPasswordExceedsMaximumLength()
+    {
+        string password = new('a', PasswordScreeningContext.MaxPasswordLength + 1);
+        var service = new StubPasswordScreeningService(PasswordScreeningResult.NotBreached);
+        var logger = new RecordingLogger<PasswordScreeningValidator<TestUser>>();
+        var validator = new PasswordScreeningValidator<TestUser>(service, logger: logger);
+
+        IdentityResult result = await validator.ValidateAsync(null!, new TestUser(), password);
+
+        Assert.False(result.Succeeded);
+        IdentityError error = Assert.Single(result.Errors);
+        Assert.Equal("PasswordTooLong", error.Code);
+        Assert.Equal(
+            $"Passwords must not exceed {PasswordScreeningContext.MaxPasswordLength} characters.",
+            error.Description);
+        Assert.Equal(0, service.CallCount);
+
+        LogEntry entry = Assert.Single(logger.Entries);
+        Assert.Equal(LogLevel.Warning, entry.Level);
+        Assert.DoesNotContain(password, entry.Message);
+    }
+
+    [Fact]
+    public async Task ValidateAsync_ScreensPasswordAtMaximumLength()
+    {
+        string password = new('a', PasswordScreeningContext.MaxPasswordLength);
+        var service = new StubPasswordScreeningService(PasswordScreeningResult.NotBreached);
+        var validator = new PasswordScreeningValidator<TestUser>(service);
+
+        IdentityResult result = await validator.ValidateAsync(null!, new TestUser(), password);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(1, service.CallCount);
+    }
+
+    [Fact]
     public async Task ValidateAsync_ReturnsSuccessWithoutLogging_WhenNotBreached()
     {
         const string password = "correct-horse-battery-staple";

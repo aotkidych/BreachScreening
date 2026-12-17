@@ -6,16 +6,23 @@ namespace BreachScreening.Password.Hibp.Cache.Internal;
 
 internal sealed class CachingHibpRangeHandler : DelegatingHandler
 {
+    // 1 MiB: real HIBP range responses are ~80-105 KB with padding, so this leaves ~10x headroom.
+    // Keep in sync with HibpRangeSuffixMatcher.MaxResponseChars (same limit, measured in chars).
+    internal const int MaxResponseBodyBytes = 1024 * 1024;
+
     private readonly IFusionCache _cache;
     private readonly string _keyPrefix;
+    private readonly HibpRangeCacheMetrics? _metrics;
 
     public CachingHibpRangeHandler(
         IFusionCacheProvider cacheProvider,
-        IOptions<HibpRangeCacheOptions>? options = null)
+        IOptions<HibpRangeCacheOptions>? options = null,
+        HibpRangeCacheMetrics? metrics = null)
     {
         ArgumentNullException.ThrowIfNull(cacheProvider);
         _cache = cacheProvider.GetCache(HibpRangeCacheOptions.CacheName);
         _keyPrefix = options?.Value.KeyPrefix ?? HibpRangeCacheOptions.DefaultKeyPrefix;
+        _metrics = metrics;
     }
 
     protected override async Task<HttpResponseMessage> SendAsync(
@@ -26,6 +33,7 @@ internal sealed class CachingHibpRangeHandler : DelegatingHandler
 
         if (request.Method != HttpMethod.Get || request.RequestUri is null)
         {
+            _metrics?.Record(HibpRangeCacheOutcome.Bypass);
             return await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
         }
 
@@ -52,9 +60,25 @@ internal sealed class CachingHibpRangeHandler : DelegatingHandler
             }
         }
 
-        HttpResponseMessage response = await base
-            .SendAsync(request, cancellationToken)
-            .ConfigureAwait(false);
+        HttpResponseMessage response;
+        try
+        {
+            response = await base
+                .SendAsync(request, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (HttpRequestException) when (cached is not null)
+        {
+            // HIBP is unreachable but a cached range exists for this key: serve it
+            // instead of failing the screening. The entry is left untouched, so the
+            // next request still tries to revalidate.
+            _metrics?.Record(HibpRangeCacheOutcome.Stale, cached.Body.Length);
+
+            return new(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(cached.Body)
+            };
+        }
 
         if (response.StatusCode == HttpStatusCode.NotModified)
         {
@@ -63,8 +87,11 @@ internal sealed class CachingHibpRangeHandler : DelegatingHandler
             // for the caller to handle as an unsuccessful response.
             if (cached is null)
             {
+                _metrics?.Record(HibpRangeCacheOutcome.Bypass);
                 return response;
             }
+
+            _metrics?.Record(HibpRangeCacheOutcome.Revalidated, cached.Body.Length);
 
             // We are replacing this response with a synthetic 200, so the caller will
             // never dispose the original response.
@@ -78,6 +105,7 @@ internal sealed class CachingHibpRangeHandler : DelegatingHandler
 
         if (!response.IsSuccessStatusCode)
         {
+            _metrics?.Record(HibpRangeCacheOutcome.Bypass);
             return response;
         }
 
@@ -86,9 +114,37 @@ internal sealed class CachingHibpRangeHandler : DelegatingHandler
             string? responseEtag = response.Headers.ETag?.ToString();
             DateTimeOffset? responseLastModified = response.Content.Headers.LastModified;
 
-            byte[] body = await response.Content
-                .ReadAsByteArrayAsync(cancellationToken)
-                .ConfigureAwait(false);
+            if (response.Content.Headers.ContentLength is > MaxResponseBodyBytes)
+            {
+                throw new HttpRequestException(
+                    $"The HIBP range response exceeded the maximum supported size of {MaxResponseBodyBytes} bytes.");
+            }
+
+            byte[] body;
+            await using (Stream contentStream = await response.Content
+                .ReadAsStreamAsync(cancellationToken)
+                .ConfigureAwait(false))
+            using (var buffer = new MemoryStream())
+            {
+                byte[] chunk = new byte[16 * 1024];
+                int total = 0;
+                int read;
+                while ((read = await contentStream
+                    .ReadAsync(chunk, cancellationToken)
+                    .ConfigureAwait(false)) > 0)
+                {
+                    total += read;
+                    if (total > MaxResponseBodyBytes)
+                    {
+                        throw new HttpRequestException(
+                            $"The HIBP range response exceeded the maximum supported size of {MaxResponseBodyBytes} bytes.");
+                    }
+
+                    buffer.Write(chunk, 0, read);
+                }
+
+                body = buffer.ToArray();
+            }
 
             if (responseEtag is not null || responseLastModified is not null)
             {
@@ -104,6 +160,10 @@ internal sealed class CachingHibpRangeHandler : DelegatingHandler
                     tags: null,
                     token: cancellationToken)
                     .ConfigureAwait(false);
+
+                _metrics?.Record(cached is null
+                    ? HibpRangeCacheOutcome.Miss
+                    : HibpRangeCacheOutcome.Refreshed);
             }
             else
             {
@@ -112,6 +172,8 @@ internal sealed class CachingHibpRangeHandler : DelegatingHandler
                     options: null,
                     token: cancellationToken)
                     .ConfigureAwait(false);
+
+                _metrics?.Record(HibpRangeCacheOutcome.NotCacheable);
             }
 
             return new(HttpStatusCode.OK)

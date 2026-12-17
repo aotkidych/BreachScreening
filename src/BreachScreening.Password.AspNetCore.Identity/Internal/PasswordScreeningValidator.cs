@@ -47,6 +47,21 @@ internal sealed class PasswordScreeningValidator<TUser> : IPasswordValidator<TUs
             return IdentityResult.Success;
         }
 
+        // Pre-check so over-long input returns an IdentityResult instead of throwing from
+        // the PasswordScreeningContext constructor.
+        if (password.Length > PasswordScreeningContext.MaxPasswordLength)
+        {
+            _logger.LogWarning(
+                "Password screening was skipped because the password exceeded {MaxPasswordLength} characters.",
+                PasswordScreeningContext.MaxPasswordLength);
+
+            return IdentityResult.Failed(new IdentityError
+            {
+                Code = "PasswordTooLong",
+                Description = $"Passwords must not exceed {PasswordScreeningContext.MaxPasswordLength} characters."
+            });
+        }
+
         var result = await _screeningService
             .ScreenAsync(new PasswordScreeningContext(password))
             .ConfigureAwait(false);

@@ -31,6 +31,13 @@ internal sealed class HibpRangeCacheOptionsValidator : IValidateOptions<HibpRang
             failures.Add("Duration must be positive and no longer than 365 days.");
         }
 
+        if (options.FailSafeMaxDuration < options.Duration
+            || options.FailSafeMaxDuration > HibpRangeCacheOptions.MaxAllowedDuration)
+        {
+            failures.Add(
+                "FailSafeMaxDuration must be greater than or equal to Duration and no longer than 365 days.");
+        }
+
         return failures.Count == 0
             ? ValidateOptionsResult.Success
             : ValidateOptionsResult.Fail(failures);

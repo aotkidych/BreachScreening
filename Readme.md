@@ -6,6 +6,15 @@ The HIBP provider uses the [Have I Been Pwned Pwned Passwords API](https://havei
 
 HIBP responses are automatically decompressed (gzip/deflate). If you replace the primary HTTP handler, keep `AutomaticDecompression` enabled.
 
+`BaseAddress` must use HTTPS. Plain HTTP exposes screening results to tampering: anyone on the network path can return a forged "not breached" response. For local tests or a trusted TLS-terminating proxy, opt in explicitly:
+
+```csharp
+options.BaseAddress = new Uri("http://localhost:8080/");
+options.AllowInsecureHttp = true;
+```
+
+Range responses are read with a 1 MiB cap; a larger response is reported as `NotVerified` with reason `invalid_response`. Lines longer than 128 characters are ignored, which bounds parsing of malformed or hostile payloads.
+
 ```csharp
 services.AddHibpPasswordScreening(options =>
 {
@@ -16,6 +25,8 @@ services.AddHibpPasswordScreening(options =>
 var result = await screeningService.ScreenAsync(
     new PasswordScreeningContext(password));
 ```
+
+Passwords are limited to `PasswordScreeningContext.MaxPasswordLength` characters (1,024). Longer values are rejected by `PasswordScreeningContext` with `ArgumentOutOfRangeException`; the Identity validator rejects them with error code `PasswordTooLong` without calling the screening service.
 
 ```csharp
 services.AddPasswordScreeningValidator<ApplicationUser>();
@@ -58,11 +69,13 @@ With `AllowAndRequireChange`, `NotVerified` calls `SetChangeRequired(user, true)
 
 ## Metrics
 
-The HIBP provider emits metrics on the `HibpPasswordScreeningDiagnostics.MeterName` meter (`BreachScreening.Password.Hibp`), controlled by `HibpPasswordScreeningOptions.EnableMetrics` (default `true`):
+The HIBP provider emits metrics on the `HibpPasswordScreeningDiagnostics.MeterName` meter (`BreachScreening.Password.Hibp`). Metrics are collected only when you subscribe to the meter; there is no library-level enable switch:
 
 - `password_screening.requests` — counter, tags `algorithm`, `outcome`
 - `password_screening.duration` — histogram in seconds, tags `algorithm`, `outcome`
 - `password_screening.not_verified` — counter, tags `algorithm`, `reason` (`timeout`, `unavailable`, `invalid_response`, `rate_limited`)
+
+When the optional cache package is registered, it also emits `hibp_range_cache.*` metrics on its own meter `HibpRangeCacheDiagnostics.MeterName` (`BreachScreening.Password.Hibp.Cache`); subscribe to that meter separately (see [Cache metrics](#cache-metrics)).
 
 Subscribe with OpenTelemetry:
 
@@ -74,6 +87,19 @@ builder.Services.AddOpenTelemetry()
         .AddMeter(HibpPasswordScreeningDiagnostics.MeterName)
         .AddOtlpExporter());
 ```
+
+### HTTP client metrics
+
+`AddHibpPasswordScreening` uses a named `HttpClient` (`HibpPasswordScreeningServiceCollectionExtensions.HttpClientName`, `BreachScreening.Password.Hibp`) with a `SocketsHttpHandler`. Its requests emit the standard .NET `System.Net.Http` metrics (`http.client.request.duration`, `http.client.active_requests`, and connection metrics), separate from `HibpPasswordScreeningDiagnostics.MeterName`. All named `HttpClient` instances share the `System.Net.Http` meter. Subscribe to it explicitly and filter on the `http.client.name` tag that the library adds to `http.client.request.duration` measurements:
+
+```csharp
+builder.Services.AddOpenTelemetry()
+    .WithMetrics(metrics => metrics
+        .AddMeter("System.Net.Http")
+        .AddOtlpExporter());
+```
+
+The library adds the tag using `HttpMetricsEnrichmentContext` on each request attempt (including retries) with the value `HibpPasswordScreeningServiceCollectionExtensions.HttpClientName` (`BreachScreening.Password.Hibp`); the tag name is exposed as `HibpPasswordScreeningDiagnostics.HttpClientNameTag`. Filter on that tag in your collector or metrics backend to isolate HIBP requests from other `HttpClient` instances. Only `http.client.request.duration` supports enrichment; the other `System.Net.Http` instruments carry no client-name tag.
 
 ## Logging
 
@@ -186,18 +212,20 @@ By default this binds the `Hibp:RangeCache` section:
   "RangeCache": {
     "KeyPrefix": "BreachScreening.Password.Hibp:range:",
     "MaxEntries": 1024,
-    "Duration": "12:00:00"
+    "Duration": "12:00:00",
+    "FailSafeMaxDuration": "7.00:00:00"
   }
 }
 ```
 
-`HibpRangeCacheOptions` defaults to `SectionName = "Hibp:RangeCache"`, `CacheName = "BreachScreening.Password.Hibp.RangeCache"`, `KeyPrefix = "BreachScreening.Password.Hibp:range:"`, `MaxEntries = 1024`, and `Duration = 12h`. `AddHibpRangeCache` returns `IFusionCacheBuilder`, so additional FusionCache configuration can be chained with any `IFusionCacheBuilder` extension. `SectionName` and `CacheName` are constants; the configurable options, defaults, and validation limits are:
+`HibpRangeCacheOptions` defaults to `SectionName = "Hibp:RangeCache"`, `CacheName = "BreachScreening.Password.Hibp.RangeCache"`, `KeyPrefix = "BreachScreening.Password.Hibp:range:"`, `MaxEntries = 1024`, `Duration = 12h`, and `FailSafeMaxDuration = 7d`. `AddHibpRangeCache` returns `IFusionCacheBuilder`, so additional FusionCache configuration can be chained with any `IFusionCacheBuilder` extension. `SectionName` and `CacheName` are constants; the configurable options, defaults, and validation limits are:
 
 | Option | Default | Min | Max |
 |---|---|---|---|
 | `KeyPrefix` | `"BreachScreening.Password.Hibp:range:"` | Non-empty, non-whitespace string | No fixed limit |
 | `MaxEntries` | `1024` | `1` | `1,000,000` |
 | `Duration` | `12` hours | `> 0` (positive) | `365` days |
+| `FailSafeMaxDuration` | `7` days | `>= Duration` | `365` days |
 
 Invalid option values fail startup with `OptionsValidationException`.
 
@@ -220,3 +248,37 @@ approx memory ≈ MaxEntries × (response body bytes + ~0.5–1 KB metadata)
 Add roughly `0.5–1 MB` of metadata at the default `1024` entries (about `0.5–1 GB` at the `1,000,000` maximum). With `Add-Padding` enabled (the default), bodies are larger and more uniform; `1,000,000` entries is a validation ceiling, not a recommended production value. For memory-constrained hosts, keep `MaxEntries` low or use a byte-based cache sizing strategy instead of entry count.
 
 The cache package adds a caching `DelegatingHandler` to the named HIBP `HttpClient` (`HibpPasswordScreeningServiceCollectionExtensions.HttpClientName`). The handler caches range responses keyed by request URI and the `Add-Padding` header, sends `If-None-Match` / `If-Modified-Since` from cached `ETag` / `Last-Modified` values, turns `304 Not Modified` into a synthetic `200 OK` using the cached body, and buffers and caches successful responses. Register it either before or after `AddHibpPasswordScreening`.
+
+Entries are retained for up to `FailSafeMaxDuration` even after they become stale at `Duration`, so the handler can serve the last cached body when HIBP is unreachable (`HttpRequestException`). In that case the cached entry is left untouched and the next request still attempts to revalidate. With no cached entry the exception propagates, and the provider reports `NotVerified` with reason `Unavailable`. Timeouts, caller cancellation, non-success HTTP responses, and oversized bodies are not treated as stale-fallback cases.
+
+Response bodies are buffered with a 1 MiB cap, enforced while reading (so oversized `Content-Length` headers are rejected immediately and compressed responses are capped after decompression). A response exceeding the cap is not cached, and the provider reports it as `NotVerified` with reason `Unavailable`.
+
+### Cache metrics
+
+When `AddHibpRangeCache` is registered, the handler emits two counters on `HibpRangeCacheDiagnostics.MeterName` (`BreachScreening.Password.Hibp.Cache`). The cache package has its own meter, separate from `BreachScreening.Password.Hibp`, so add it to your OpenTelemetry subscription (if you do not subscribe, no listener is attached and the instruments are disabled with negligible overhead):
+
+```csharp
+using BreachScreening.Password.Hibp.Cache;
+
+builder.Services.AddOpenTelemetry()
+    .WithMetrics(metrics => metrics
+        .AddMeter(HibpRangeCacheDiagnostics.MeterName)
+        .AddOtlpExporter());
+```
+
+- `hibp_range_cache.requests` — counter, unit `{request}`, tag `outcome`:
+  - `revalidated` — cached entry sent as a conditional request, HIBP returned `304 Not Modified`, body served from the cache
+  - `refreshed` — cached entry sent, HIBP returned a new `200` body with validators (entry replaced)
+  - `miss` — no cached entry, unconditional `200` body with validators cached
+  - `not_cacheable` — `200` body without `ETag`/`Last-Modified` (any existing entry removed)
+  - `stale` — conditional request failed with a network error (`HttpRequestException`), cached body served instead (entry left untouched)
+  - `bypass` — non-GET or null-URI request, non-success response, or `304` without a cached entry
+- `hibp_range_cache.bytes_saved` — counter, unit `By`, response body bytes served from the cache on `revalidated` or `stale` instead of downloaded
+
+Each completed request records exactly one `requests` outcome (`bytes_saved` only on `revalidated` and `stale`). Because the handler still sends one HTTP request per call, `revalidated` saves response body bandwidth, not an outbound request; rate limiting and outbound request counts are unchanged. Use `revalidated / (revalidated + refreshed + miss)` to tune `Duration`, and compare `miss` with FusionCache's own `fusioncache.memory.evict` (meter `ZiggyCreatures.Caching.Fusion.Memory`, tag `fusioncache.cache.name`) to tune `MaxEntries`. FusionCache also emits its own metrics for cache storage efficiency. Subscribe to its meters explicitly in your OpenTelemetry `AddMeter` call, because `AddHibpRangeCache` does not add them for you:
+
+- `FusionCacheDiagnostics.MeterName` (`ZiggyCreatures.Caching.Fusion`) — high-level operations: `fusioncache.cache.get_or_default`, `fusioncache.cache.hit`, `fusioncache.cache.miss`, `fusioncache.cache.set`
+- `FusionCacheDiagnostics.MeterNameMemoryLevel` (`ZiggyCreatures.Caching.Fusion.Memory`) — memory level: `fusioncache.memory.hit`, `fusioncache.memory.miss`, `fusioncache.memory.evict`
+- Add `FusionCacheDiagnostics.MeterNameDistributedLevel` / `FusionCacheDiagnostics.MeterNameBackplane` if you configure a distributed cache (L2) or backplane
+
+Filter by the `fusioncache.cache.name` tag (`BreachScreening.Password.Hibp.RangeCache` for the HIBP range cache) to exclude other FusionCache instances in the host. FusionCache's metrics are emitted only when its meters are subscribed; there is no separate FusionCache enable option. The `ZiggyCreatures.FusionCache.OpenTelemetry` package offers `.AddFusionCacheInstrumentation()` as an alternative to manual `AddMeter` calls.

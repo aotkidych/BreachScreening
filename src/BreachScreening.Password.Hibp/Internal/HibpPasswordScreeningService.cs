@@ -132,10 +132,7 @@ internal sealed class HibpPasswordScreeningService : IPasswordScreeningService
 
         TimeSpan elapsed = Stopwatch.GetElapsedTime(startTimestamp);
 
-        if (_options.EnableMetrics)
-        {
-            _metrics.Record(result, _options.HashAlgorithm, elapsed);
-        }
+        _metrics.Record(result, _options.HashAlgorithm, elapsed);
 
         _logger.LogDebug(
             "HIBP screening completed with {Status} for {Algorithm} in {ElapsedMilliseconds} ms.",

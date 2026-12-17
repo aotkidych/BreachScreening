@@ -6,8 +6,19 @@ public sealed class HibpPasswordScreeningOptions
 
     /// <summary>
     /// Base address of the HIBP Pwned Passwords API, e.g. <c>https://api.pwnedpasswords.com/</c>.
+    /// Must use HTTPS unless <see cref="AllowInsecureHttp"/> is enabled.
     /// </summary>
     public required Uri BaseAddress { get; set; }
+
+    /// <summary>
+    /// Allows an <c>http://</c> <see cref="BaseAddress"/>. Defaults to <see langword="false"/>.
+    /// </summary>
+    /// <remarks>
+    /// Plain HTTP exposes screening results to tampering: an attacker on the network path can
+    /// return a forged "not breached" response. Enable this only for local testing or a
+    /// trusted network proxy that terminates TLS.
+    /// </remarks>
+    public bool AllowInsecureHttp { get; set; }
 
     /// <summary>
     /// Value sent in the <c>User-Agent</c> header. HIBP requires callers to identify themselves.
@@ -35,11 +46,6 @@ public sealed class HibpPasswordScreeningOptions
     /// Per-request timeout. Use <see cref="Timeout.InfiniteTimeSpan"/> to disable.
     /// </summary>
     public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(5);
-
-    /// <summary>
-    /// Enables password screening metrics. Defaults to <see langword="true"/>.
-    /// </summary>
-    public bool EnableMetrics { get; set; } = true;
 
     /// <summary>
     /// Outbound rate limiting options for HIBP requests.

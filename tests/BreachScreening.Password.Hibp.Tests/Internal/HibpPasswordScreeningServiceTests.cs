@@ -272,20 +272,6 @@ public sealed class HibpPasswordScreeningServiceTests
     }
 
     [Fact]
-    public async Task ScreenAsync_DoesNotRecordMetrics_WhenDisabled()
-    {
-        using var capture = new MetricsCapture();
-
-        var (result, _) = await ScreenAsync(
-            respond: (_, _) => Task.FromResult(Ok($"{Sha1Suffix}:3")),
-            options: CreateOptions(enableMetrics: false));
-
-        Assert.Equal(PasswordScreeningStatus.Breached, result.Status);
-        Assert.Empty(capture.LongMeasurements);
-        Assert.Empty(capture.DoubleMeasurements);
-    }
-
-    [Fact]
     public async Task ScreenAsync_RecordsNotVerifiedMetricWithFailureReason()
     {
         using var capture = new MetricsCapture();
@@ -508,7 +494,6 @@ public sealed class HibpPasswordScreeningServiceTests
         HibpHashAlgorithm hashAlgorithm = HibpHashAlgorithm.Sha1,
         int prefixLength = 5,
         bool addPadding = true,
-        bool enableMetrics = true,
         TimeSpan? timeout = null,
         string baseAddress = "https://api.pwnedpasswords.com/",
         string userAgent = "BreachScreening.Tests/1.0") => new()
@@ -518,7 +503,6 @@ public sealed class HibpPasswordScreeningServiceTests
             HashAlgorithm = hashAlgorithm,
             PrefixLength = prefixLength,
             AddPadding = addPadding,
-            EnableMetrics = enableMetrics,
             Timeout = timeout ?? TimeSpan.FromSeconds(5)
         };
 

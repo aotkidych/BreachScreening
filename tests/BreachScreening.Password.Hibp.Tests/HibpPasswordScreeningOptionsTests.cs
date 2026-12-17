@@ -45,11 +45,11 @@ public sealed class HibpPasswordScreeningOptionsTests
     {
         var options = CreateOptions();
 
+        Assert.False(options.AllowInsecureHttp);
         Assert.Equal(HibpHashAlgorithm.Sha1, options.HashAlgorithm);
         Assert.Equal(5, options.PrefixLength);
         Assert.True(options.AddPadding);
         Assert.Equal(TimeSpan.FromSeconds(5), options.Timeout);
-        Assert.True(options.EnableMetrics);
         Assert.NotNull(options.RateLimiting);
         Assert.True(options.RateLimiting.Enabled);
     }

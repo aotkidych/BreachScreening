@@ -4,6 +4,7 @@ using System.Text;
 using BreachScreening.Password;
 using BreachScreening.Password.Hibp;
 using BreachScreening.Password.Hibp.Cache;
+using BreachScreening.Password.Hibp.Cache.Internal;
 using Microsoft.Extensions.DependencyInjection;
 using ZiggyCreatures.Caching.Fusion;
 
@@ -206,6 +207,47 @@ public sealed class HibpRangeCacheIntegrationTests
         IServiceCollection? services = null;
 
         Assert.Throws<ArgumentNullException>(() => services!.AddHibpRangeCache());
+    }
+
+    [Fact]
+    public async Task AddHibpRangeCache_ReturnsUnavailable_WhenResponseExceedsMaximumBodySize()
+    {
+        var handler = new StubHttpMessageHandler((_, _) =>
+            OkWithValidators(
+                new string('A', CachingHibpRangeHandler.MaxResponseBodyBytes + 1),
+                "\"etag-v1\""));
+
+        await using ServiceProvider provider = CreateProvider(handler);
+        var service = provider.GetRequiredService<IPasswordScreeningService>();
+
+        PasswordScreeningResult result = await service.ScreenAsync(
+            new PasswordScreeningContext(Password));
+
+        Assert.Equal(PasswordScreeningStatus.NotVerified, result.Status);
+        Assert.Equal(PasswordScreeningFailureReasons.Unavailable, result.FailureReason);
+    }
+
+    [Fact]
+    public async Task AddHibpRangeCache_ServesCachedResult_WhenHibpIsUnavailable()
+    {
+        var handler = new StubHttpMessageHandler((index, _) => index == 0
+            ? OkWithValidators($"{Sha1Suffix}:3", "\"etag-v1\"")
+            : throw new HttpRequestException("HIBP unavailable"));
+
+        await using ServiceProvider provider = CreateProvider(handler);
+        var service = provider.GetRequiredService<IPasswordScreeningService>();
+
+        PasswordScreeningResult first = await service.ScreenAsync(
+            new PasswordScreeningContext(Password));
+        PasswordScreeningResult second = await service.ScreenAsync(
+            new PasswordScreeningContext(Password));
+
+        Assert.Equal(PasswordScreeningStatus.Breached, first.Status);
+        Assert.Equal(3, first.Occurrences);
+        Assert.Equal(PasswordScreeningStatus.Breached, second.Status);
+        Assert.Equal(3, second.Occurrences);
+        Assert.Equal(2, handler.CallCount);
+        Assert.Equal("\"etag-v1\"", handler.IfNoneMatches[1]);
     }
 
     private static ServiceProvider CreateProvider(

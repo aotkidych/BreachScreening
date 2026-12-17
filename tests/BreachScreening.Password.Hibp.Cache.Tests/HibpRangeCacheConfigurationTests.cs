@@ -26,8 +26,12 @@ public sealed class HibpRangeCacheConfigurationTests
         Assert.Equal(HibpRangeCacheOptions.DefaultKeyPrefix, settings.KeyPrefix);
         Assert.Equal(1024, settings.MaxEntries);
         Assert.Equal(TimeSpan.FromHours(12), settings.Duration);
+        Assert.Equal(TimeSpan.FromDays(7), settings.FailSafeMaxDuration);
         Assert.Equal(TimeSpan.FromHours(12), cache.DefaultEntryOptions.Duration);
         Assert.Equal(1L, cache.DefaultEntryOptions.Size ?? 0L);
+        Assert.True(cache.DefaultEntryOptions.IsFailSafeEnabled);
+        Assert.Equal(TimeSpan.FromDays(7), cache.DefaultEntryOptions.FailSafeMaxDuration);
+        Assert.True(cache.DefaultEntryOptions.AllowStaleOnReadOnly);
         Assert.Equal("Hibp:RangeCache", HibpRangeCacheOptions.SectionName);
         Assert.Equal("BreachScreening.Password.Hibp.RangeCache", HibpRangeCacheOptions.CacheName);
         Assert.Equal(1_000_000, HibpRangeCacheOptions.MaxAllowedEntries);
@@ -44,7 +48,8 @@ public sealed class HibpRangeCacheConfigurationTests
             services,
             ("Hibp:RangeCache:KeyPrefix", "custom:"),
             ("Hibp:RangeCache:MaxEntries", "42"),
-            ("Hibp:RangeCache:Duration", "00:05:00"));
+            ("Hibp:RangeCache:Duration", "00:05:00"),
+            ("Hibp:RangeCache:FailSafeMaxDuration", "2.00:00:00"));
 
         await using ServiceProvider provider = services.BuildServiceProvider();
 
@@ -56,6 +61,7 @@ public sealed class HibpRangeCacheConfigurationTests
 
         Assert.Equal("custom:", cacheOptions.KeyPrefix);
         Assert.Equal(TimeSpan.FromMinutes(5), cache.DefaultEntryOptions.Duration);
+        Assert.Equal(TimeSpan.FromDays(2), cache.DefaultEntryOptions.FailSafeMaxDuration);
         Assert.Equal(1L, cache.DefaultEntryOptions.Size ?? 0L);
     }
 
@@ -204,6 +210,10 @@ public sealed class HibpRangeCacheConfigurationTests
     [InlineData("Hibp:RangeCache:KeyPrefix", " ", "KeyPrefix must be provided.")]
     [InlineData("Hibp:RangeCache:MaxEntries", "0", "MaxEntries must be between 1 and 1000000.")]
     [InlineData("Hibp:RangeCache:Duration", "00:00:00", "Duration must be positive and no longer than 365 days.")]
+    [InlineData(
+        "Hibp:RangeCache:FailSafeMaxDuration",
+        "00:00:00",
+        "FailSafeMaxDuration must be greater than or equal to Duration and no longer than 365 days.")]
     public async Task AddHibpRangeCache_InvalidConfigurationFailsStartupValidation(
         string key,
         string value,

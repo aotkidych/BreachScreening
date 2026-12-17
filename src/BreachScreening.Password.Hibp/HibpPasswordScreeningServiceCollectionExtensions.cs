@@ -3,6 +3,7 @@ using BreachScreening.Password.Hibp.Internal;
 using BreachScreening.Password.Hibp.Internal.RateLimiting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Http;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -30,12 +31,11 @@ public static class HibpPasswordScreeningServiceCollectionExtensions
             IValidateOptions<HibpPasswordScreeningOptions>,
             HibpPasswordScreeningOptionsValidator>();
 
-        // The internal service takes the options object directly rather than IOptions<T>.
-        services.AddSingleton(static provider =>
-            provider.GetRequiredService<IOptions<HibpPasswordScreeningOptions>>().Value);
-
         services.TryAddSingleton<HibpPasswordScreeningMetrics>();
-        services.TryAddSingleton<HibpOutboundRateLimiter>();
+        services.TryAddSingleton<HibpOutboundRateLimiter>(static provider =>
+            new HibpOutboundRateLimiter(
+                provider.GetRequiredService<IOptionsFactory<HibpPasswordScreeningOptions>>()
+                    .Create(Options.DefaultName)));
         services.TryAddTransient(static provider =>
             new HibpRateLimitingHandler(
                 provider.GetRequiredService<HibpOutboundRateLimiter>(),
@@ -49,10 +49,14 @@ public static class HibpPasswordScreeningServiceCollectionExtensions
                 AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
             });
 
+        services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<IHttpMessageHandlerBuilderFilter, HibpHttpMetricsEnrichmentFilter>());
+
         services.AddTransient<IPasswordScreeningService>(static provider =>
             new HibpPasswordScreeningService(
                 provider.GetRequiredService<IHttpClientFactory>().CreateClient(HttpClientName),
-                provider.GetRequiredService<HibpPasswordScreeningOptions>(),
+                provider.GetRequiredService<IOptionsFactory<HibpPasswordScreeningOptions>>()
+                    .Create(Options.DefaultName),
                 provider.GetRequiredService<HibpPasswordScreeningMetrics>(),
                 provider.GetService<ILogger<HibpPasswordScreeningService>>()));
 

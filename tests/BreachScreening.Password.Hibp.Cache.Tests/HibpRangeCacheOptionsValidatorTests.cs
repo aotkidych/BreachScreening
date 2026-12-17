@@ -115,13 +115,49 @@ public sealed class HibpRangeCacheOptionsValidatorTests
     }
 
     [Fact]
+    public void Validate_ReturnsFailed_WhenFailSafeMaxDurationIsLessThanDuration()
+    {
+        var validator = new HibpRangeCacheOptionsValidator();
+        var settings = new HibpRangeCacheOptions
+        {
+            Duration = TimeSpan.FromHours(12),
+            FailSafeMaxDuration = TimeSpan.FromHours(1)
+        };
+
+        ValidateOptionsResult result = validator.Validate(null, settings);
+
+        Assert.True(result.Failed);
+        Assert.Contains(
+            "FailSafeMaxDuration must be greater than or equal to Duration and no longer than 365 days.",
+            result.FailureMessage);
+    }
+
+    [Fact]
+    public void Validate_ReturnsFailed_WhenFailSafeMaxDurationExceedsMaximum()
+    {
+        var validator = new HibpRangeCacheOptionsValidator();
+        var settings = new HibpRangeCacheOptions
+        {
+            FailSafeMaxDuration = HibpRangeCacheOptions.MaxAllowedDuration + TimeSpan.FromTicks(1)
+        };
+
+        ValidateOptionsResult result = validator.Validate(null, settings);
+
+        Assert.True(result.Failed);
+        Assert.Contains(
+            "FailSafeMaxDuration must be greater than or equal to Duration and no longer than 365 days.",
+            result.FailureMessage);
+    }
+
+    [Fact]
     public void Validate_ReturnsSuccess_WhenValuesAreAtMaximums()
     {
         var validator = new HibpRangeCacheOptionsValidator();
         var settings = new HibpRangeCacheOptions
         {
             MaxEntries = HibpRangeCacheOptions.MaxAllowedEntries,
-            Duration = HibpRangeCacheOptions.MaxAllowedDuration
+            Duration = HibpRangeCacheOptions.MaxAllowedDuration,
+            FailSafeMaxDuration = HibpRangeCacheOptions.MaxAllowedDuration
         };
 
         ValidateOptionsResult result = validator.Validate(null, settings);
@@ -137,7 +173,8 @@ public sealed class HibpRangeCacheOptionsValidatorTests
         {
             KeyPrefix = " ",
             MaxEntries = 0,
-            Duration = TimeSpan.FromSeconds(-1)
+            Duration = TimeSpan.FromSeconds(-1),
+            FailSafeMaxDuration = TimeSpan.FromSeconds(-2)
         };
 
         ValidateOptionsResult result = validator.Validate(null, settings);
@@ -147,5 +184,8 @@ public sealed class HibpRangeCacheOptionsValidatorTests
         Assert.Contains("KeyPrefix must be provided.", message);
         Assert.Contains("MaxEntries must be between 1 and 1000000.", message);
         Assert.Contains("Duration must be positive and no longer than 365 days.", message);
+        Assert.Contains(
+            "FailSafeMaxDuration must be greater than or equal to Duration and no longer than 365 days.",
+            message);
     }
 }

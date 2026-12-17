@@ -1,18 +1,59 @@
 using System.Globalization;
+using System.Text;
 
 namespace BreachScreening.Password.Hibp.Internal;
 
 internal sealed class HibpRangeSuffixMatcher
 {
+    // Longest valid line: suffix (up to 39 chars) + ':' + int count (up to 10 digits) = 50 chars.
+    internal const int MaxLineLength = 128;
+
+    // 1 MiB: real HIBP range responses are ~80-105 KB with padding, so this leaves ~10x headroom.
+    // Keep in sync with CachingHibpRangeHandler.MaxResponseBodyBytes (same limit, measured in bytes).
+    internal const int MaxResponseChars = 1024 * 1024;
+
     public async Task<PasswordScreeningResult> MatchAsync(Stream responseStream, string suffix, CancellationToken cancellationToken)
     {
         // leaveOpen: true keeps ownership of responseStream with the caller, which disposes it.
         using var reader = new StreamReader(responseStream, leaveOpen: true);
 
+        // Read the body with a hard cap, then parse it as one span.
+        var body = new StringBuilder();
+        char[] chunk = new char[4096];
+        int read;
+        while ((read = await reader.ReadAsync(chunk.AsMemory(), cancellationToken).ConfigureAwait(false)) > 0)
+        {
+            if (body.Length + read > MaxResponseChars)
+            {
+                return PasswordScreeningResult.NotVerified(PasswordScreeningFailureReasons.InvalidResponse);
+            }
+
+            body.Append(chunk, 0, read);
+        }
+
+        ReadOnlySpan<char> remaining = body.ToString().AsSpan();
         var foundValidEntry = false;
 
-        while (await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false) is { } line)
+        while (!remaining.IsEmpty)
         {
+            int end = remaining.IndexOfAny('\r', '\n');
+            ReadOnlySpan<char> line;
+            if (end < 0)
+            {
+                line = remaining;
+                remaining = default;
+            }
+            else
+            {
+                line = remaining[..end];
+                remaining = remaining[(end + 1)..];
+            }
+
+            if (line.IsEmpty || line.Length > MaxLineLength)
+            {
+                continue;
+            }
+
             int separator = line.IndexOf(':');
             // That line is malformed if it doesn't contain a colon or if the colon is the last character.
             if (separator <= 0 || separator == line.Length - 1)
@@ -28,7 +69,7 @@ internal sealed class HibpRangeSuffixMatcher
 
             // Counts are unsigned decimal values (0 is valid, e.g. padding entries).
             if (!int.TryParse(
-                    line.AsSpan(separator + 1),
+                    line[(separator + 1)..],
                     NumberStyles.None,
                     CultureInfo.InvariantCulture,
                     out int count))
@@ -38,7 +79,7 @@ internal sealed class HibpRangeSuffixMatcher
 
             foundValidEntry = true;
 
-            if (count > 0 && line.AsSpan(0, separator).Equals(suffix, StringComparison.OrdinalIgnoreCase))
+            if (count > 0 && line[..separator].Equals(suffix, StringComparison.OrdinalIgnoreCase))
             {
                 return PasswordScreeningResult.Breached(count);
             }

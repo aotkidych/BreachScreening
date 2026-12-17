@@ -12,15 +12,16 @@ internal sealed class Sha1PasswordHasher : IHibpPasswordHasher
         ArgumentNullException.ThrowIfNull(password);
 
         byte[] buffer = Encoding.UTF8.GetBytes(password);
+        Span<byte> hash = stackalloc byte[SHA1.HashSizeInBytes];
         try
         {
-            Span<byte> hash = stackalloc byte[SHA1.HashSizeInBytes];
             SHA1.HashData(buffer, hash);
 
             return Convert.ToHexString(hash);
         }
         finally
         {
+            CryptographicOperations.ZeroMemory(hash);
             CryptographicOperations.ZeroMemory(buffer);
         }
     }
