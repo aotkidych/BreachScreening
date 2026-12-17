@@ -1,3 +1,4 @@
+using BreachScreening.Password.Hibp.Internal.PasswordHashing;
 using Microsoft.Extensions.Options;
 
 namespace BreachScreening.Password.Hibp.Internal;

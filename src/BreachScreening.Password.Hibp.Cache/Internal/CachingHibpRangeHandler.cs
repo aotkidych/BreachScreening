@@ -43,7 +43,7 @@ internal sealed class CachingHibpRangeHandler : DelegatingHandler
         {
             if (!string.IsNullOrEmpty(cached.ETag))
             {
-                request.Headers.TryAddWithoutValidation(HibpHeaders.IfNoneMatch, cached.ETag);
+                request.Headers.TryAddWithoutValidation(HibpHeaderNames.IfNoneMatch, cached.ETag);
             }
 
             if (cached.LastModified is { } lastModified)
@@ -126,7 +126,7 @@ internal sealed class CachingHibpRangeHandler : DelegatingHandler
     }
 
     private static string GetAddPaddingValue(HttpRequestMessage request) =>
-        request.Headers.TryGetValues(HibpHeaders.AddPadding, out IEnumerable<string>? values)
+        request.Headers.TryGetValues(HibpHeaderNames.AddPadding, out IEnumerable<string>? values)
             ? string.Join(",", values)
             : "false";
 }

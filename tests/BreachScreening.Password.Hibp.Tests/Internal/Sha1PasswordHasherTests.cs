@@ -1,4 +1,4 @@
-using BreachScreening.Password.Hibp.Internal;
+using BreachScreening.Password.Hibp.Internal.PasswordHashing;
 
 namespace BreachScreening.Password.Hibp.Tests.Internal;
 
@@ -11,21 +11,21 @@ public sealed class Sha1PasswordHasherTests
     [InlineData("123456", "7C4A8D09CA3762AF61E59520943DC26494F8941B")]
     [InlineData("Password", "8BE3C943B1609FFFBFC51AAD666D0A04ADF83C9D")]
     [InlineData("pässwörd", "F517DDF1D32A112FF1AD55C66D1B12CB38E7E8F7")]
-    public void Hash_ReturnsExpectedUppercaseSha1Hex(string password, string expected)
+    public void ComputeHashHex_ReturnsExpectedUppercaseSha1Hex(string password, string expected)
     {
         var hasher = new Sha1PasswordHasher();
 
-        string actual = hasher.Hash(password);
+        string actual = hasher.ComputeHashHex(password);
 
         Assert.Equal(expected, actual);
         Assert.Equal(Sha1PasswordHasher.HashHexLength, actual.Length);
     }
 
     [Fact]
-    public void Hash_ThrowsArgumentNullException_WhenPasswordIsNull()
+    public void ComputeHashHex_ThrowsArgumentNullException_WhenPasswordIsNull()
     {
         var hasher = new Sha1PasswordHasher();
 
-        Assert.Throws<ArgumentNullException>(() => hasher.Hash(null!));
+        Assert.Throws<ArgumentNullException>(() => hasher.ComputeHashHex(null!));
     }
 }

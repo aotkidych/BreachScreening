@@ -2,7 +2,7 @@ using System.Net;
 using System.Threading.RateLimiting;
 using Microsoft.Extensions.Logging;
 
-namespace BreachScreening.Password.Hibp.Internal;
+namespace BreachScreening.Password.Hibp.Internal.RateLimiting;
 
 internal sealed class HibpRateLimitingHandler(
     HibpOutboundRateLimiter limiter,

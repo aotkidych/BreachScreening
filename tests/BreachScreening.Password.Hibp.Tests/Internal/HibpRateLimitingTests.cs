@@ -3,6 +3,7 @@ using System.Text;
 using BreachScreening.Password;
 using BreachScreening.Password.Hibp;
 using BreachScreening.Password.Hibp.Internal;
+using BreachScreening.Password.Hibp.Internal.RateLimiting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 

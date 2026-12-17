@@ -1,13 +1,13 @@
 using System.Security.Cryptography;
 using System.Text;
 
-namespace BreachScreening.Password.Hibp.Internal;
+namespace BreachScreening.Password.Hibp.Internal.PasswordHashing;
 
-internal sealed class NtlmPasswordHasher : IPasswordHasher
+internal sealed class NtlmPasswordHasher : IHibpPasswordHasher
 {
     public const int HashHexLength = 32;
 
-    public string Hash(string password)
+    public string ComputeHashHex(string password)
     {
         ArgumentNullException.ThrowIfNull(password);
 

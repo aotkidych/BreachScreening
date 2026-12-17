@@ -1,8 +1,8 @@
-namespace BreachScreening.Password.Hibp.Internal;
+namespace BreachScreening.Password.Hibp.Internal.PasswordHashing;
 
 internal static class HibpPasswordHasherFactory
 {
-    public static IPasswordHasher Create(HibpHashAlgorithm algorithm)
+    public static IHibpPasswordHasher Create(HibpHashAlgorithm algorithm)
     {
         return algorithm switch
         {

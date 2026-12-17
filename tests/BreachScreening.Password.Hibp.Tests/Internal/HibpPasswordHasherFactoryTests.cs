@@ -1,4 +1,4 @@
-using BreachScreening.Password.Hibp.Internal;
+using BreachScreening.Password.Hibp.Internal.PasswordHashing;
 
 namespace BreachScreening.Password.Hibp.Tests.Internal;
 
@@ -7,19 +7,19 @@ public sealed class HibpPasswordHasherFactoryTests
     [Fact]
     public void Create_Sha1_ReturnsSha1PasswordHasher()
     {
-        IPasswordHasher hasher = HibpPasswordHasherFactory.Create(HibpHashAlgorithm.Sha1);
+        IHibpPasswordHasher hasher = HibpPasswordHasherFactory.Create(HibpHashAlgorithm.Sha1);
 
         Assert.IsType<Sha1PasswordHasher>(hasher);
-        Assert.Equal("5BAA61E4C9B93F3F0682250B6CF8331B7EE68FD8", hasher.Hash("password"));
+        Assert.Equal("5BAA61E4C9B93F3F0682250B6CF8331B7EE68FD8", hasher.ComputeHashHex("password"));
     }
 
     [Fact]
     public void Create_Ntlm_ReturnsNtlmPasswordHasher()
     {
-        IPasswordHasher hasher = HibpPasswordHasherFactory.Create(HibpHashAlgorithm.Ntlm);
+        IHibpPasswordHasher hasher = HibpPasswordHasherFactory.Create(HibpHashAlgorithm.Ntlm);
 
         Assert.IsType<NtlmPasswordHasher>(hasher);
-        Assert.Equal("8846F7EAEE8FB117AD06BDD830B7586C", hasher.Hash("password"));
+        Assert.Equal("8846F7EAEE8FB117AD06BDD830B7586C", hasher.ComputeHashHex("password"));
     }
 
     [Theory]

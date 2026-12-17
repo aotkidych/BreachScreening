@@ -1,4 +1,4 @@
-using BreachScreening.Password.Hibp.Internal;
+using BreachScreening.Password.Hibp.Internal.PasswordHashing;
 
 namespace BreachScreening.Password.Hibp.Tests.Internal;
 
@@ -11,21 +11,21 @@ public sealed class NtlmPasswordHasherTests
     [InlineData("123456", "32ED87BDB5FDC5E9CBA88547376818D4")]
     [InlineData("Password", "A4F49C406510BDCAB6824EE7C30FD852")]
     [InlineData("pässwörd", "0553152250AC01ADB4213CB9938663E4")]
-    public void Hash_ReturnsExpectedUppercaseNtlmHex(string password, string expected)
+    public void ComputeHashHex_ReturnsExpectedUppercaseNtlmHex(string password, string expected)
     {
         var hasher = new NtlmPasswordHasher();
 
-        string actual = hasher.Hash(password);
+        string actual = hasher.ComputeHashHex(password);
 
         Assert.Equal(expected, actual);
         Assert.Equal(NtlmPasswordHasher.HashHexLength, actual.Length);
     }
 
     [Fact]
-    public void Hash_ThrowsArgumentNullException_WhenPasswordIsNull()
+    public void ComputeHashHex_ThrowsArgumentNullException_WhenPasswordIsNull()
     {
         var hasher = new NtlmPasswordHasher();
 
-        Assert.Throws<ArgumentNullException>(() => hasher.Hash(null!));
+        Assert.Throws<ArgumentNullException>(() => hasher.ComputeHashHex(null!));
     }
 }

@@ -249,7 +249,7 @@ public sealed class HibpPasswordScreeningServiceCollectionExtensionsTests
         {
             CallCount++;
             RequestUri = request.RequestUri;
-            UserAgent = request.Headers.TryGetValues(HibpHeaders.UserAgent, out IEnumerable<string>? values)
+            UserAgent = request.Headers.TryGetValues(HibpHeaderNames.UserAgent, out IEnumerable<string>? values)
                 ? string.Join(",", values)
                 : null;
 

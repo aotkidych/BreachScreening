@@ -1,6 +1,6 @@
 using System.Threading.RateLimiting;
 
-namespace BreachScreening.Password.Hibp.Internal;
+namespace BreachScreening.Password.Hibp.Internal.RateLimiting;
 
 internal sealed class HibpOutboundRateLimiter : IDisposable
 {
@@ -16,15 +16,16 @@ internal sealed class HibpOutboundRateLimiter : IDisposable
         }
 
         HibpRateLimitingOptions rateLimiting = options.RateLimiting;
-        _limiter = new TokenBucketRateLimiter(new TokenBucketRateLimiterOptions
-        {
-            TokenLimit = rateLimiting.TokenLimit,
-            TokensPerPeriod = rateLimiting.TokensPerPeriod,
-            ReplenishmentPeriod = rateLimiting.ReplenishmentPeriod,
-            AutoReplenishment = true,
-            QueueLimit = rateLimiting.QueueLimit,
-            QueueProcessingOrder = rateLimiting.QueueProcessingOrder
-        });
+        _limiter = new TokenBucketRateLimiter(
+            new TokenBucketRateLimiterOptions
+            {
+                TokenLimit = rateLimiting.TokenLimit,
+                TokensPerPeriod = rateLimiting.TokensPerPeriod,
+                ReplenishmentPeriod = rateLimiting.ReplenishmentPeriod,
+                AutoReplenishment = true,
+                QueueLimit = rateLimiting.QueueLimit,
+                QueueProcessingOrder = rateLimiting.QueueProcessingOrder
+            });
     }
 
     public bool Enabled => _limiter is not null;

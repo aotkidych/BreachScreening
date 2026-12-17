@@ -1,7 +1,7 @@
 using System.Buffers.Binary;
 using System.Numerics;
 
-namespace BreachScreening.Password.Hibp.Internal;
+namespace BreachScreening.Password.Hibp.Internal.PasswordHashing;
 
 /// <summary>
 /// Minimal MD4 implementation (RFC 1320), required for NTLM password hashes.

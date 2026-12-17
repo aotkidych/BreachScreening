@@ -514,8 +514,8 @@ public sealed class HibpPasswordScreeningServiceTests
             CallCount++;
             Method = request.Method;
             RequestUri = request.RequestUri;
-            UserAgent = GetHeader(request, HibpHeaders.UserAgent);
-            AddPadding = GetHeader(request, HibpHeaders.AddPadding);
+            UserAgent = GetHeader(request, HibpHeaderNames.UserAgent);
+            AddPadding = GetHeader(request, HibpHeaderNames.AddPadding);
 
             return _send(request, cancellationToken);
         }

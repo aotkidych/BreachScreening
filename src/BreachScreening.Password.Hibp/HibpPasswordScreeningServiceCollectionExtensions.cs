@@ -1,5 +1,6 @@
 using System.Net;
 using BreachScreening.Password.Hibp.Internal;
+using BreachScreening.Password.Hibp.Internal.RateLimiting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;

@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using BreachScreening.Password.Hibp.Internal.PasswordHashing;
+using BreachScreening.Password.Hibp.Internal.RateLimiting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -10,7 +12,7 @@ internal sealed class HibpPasswordScreeningService : IPasswordScreeningService
     private readonly HibpPasswordScreeningOptions _options;
     private readonly HibpPasswordScreeningMetrics _metrics;
     private readonly ILogger<HibpPasswordScreeningService> _logger;
-    private readonly IPasswordHasher _hasher;
+    private readonly IHibpPasswordHasher _hasher;
     private readonly HibpRangeUriBuilder _rangeUriBuilder;
     private readonly HibpRangeSuffixMatcher _suffixMatcher = new();
 
@@ -40,19 +42,19 @@ internal sealed class HibpPasswordScreeningService : IPasswordScreeningService
 
         long startTimestamp = Stopwatch.GetTimestamp();
 
-        string hash = _hasher.Hash(context.Password);
+        string hashHex = _hasher.ComputeHashHex(context.Password);
 
-        return ScreenHashAsync(hash, startTimestamp, cancellationToken);
+        return ScreenHashHexAsync(hashHex, startTimestamp, cancellationToken);
     }
 
-    private async Task<PasswordScreeningResult> ScreenHashAsync(
-        string hash,
+    private async Task<PasswordScreeningResult> ScreenHashHexAsync(
+        string hashHex,
         long startTimestamp,
         CancellationToken cancellationToken)
     {
         int prefixLength = _options.PrefixLength;
-        string prefix = hash[..prefixLength];
-        string suffix = hash[prefixLength..];
+        string prefix = hashHex[..prefixLength];
+        string suffix = hashHex[prefixLength..];
 
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         if (_options.Timeout != Timeout.InfiniteTimeSpan)
@@ -67,10 +69,10 @@ internal sealed class HibpPasswordScreeningService : IPasswordScreeningService
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, _rangeUriBuilder.Build(prefix));
 
-            request.Headers.TryAddWithoutValidation(HibpHeaders.UserAgent, _options.UserAgent);
+            request.Headers.TryAddWithoutValidation(HibpHeaderNames.UserAgent, _options.UserAgent);
             if (_options.AddPadding)
             {
-                request.Headers.Add(HibpHeaders.AddPadding, "true");
+                request.Headers.Add(HibpHeaderNames.AddPadding, "true");
             }
 
             using var response = await _httpClient
