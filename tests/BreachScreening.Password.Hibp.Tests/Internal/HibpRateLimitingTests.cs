@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using System.Threading.RateLimiting;
 using BreachScreening.Password;
 using BreachScreening.Password.Hibp;
 using BreachScreening.Password.Hibp.Internal;
@@ -58,6 +59,53 @@ public sealed class HibpRateLimitingTests
             capture.LongMeasurements,
             m => m.Name == "password_screening.not_verified");
         Assert.Equal(PasswordScreeningFailureReasons.RateLimited, notVerified.Tags["reason"]);
+    }
+
+    [Fact]
+    public async Task AcquireAsync_ReturnsNull_WhenRateLimitingIsDisabled()
+    {
+        var options = new HibpPasswordScreeningOptions
+        {
+            BaseAddress = new Uri("https://api.pwnedpasswords.com/"),
+            RateLimiting = new HibpRateLimitingOptions { Enabled = false }
+        };
+        using var limiter = new HibpOutboundRateLimiter(options);
+
+        RateLimitLease? lease = await limiter.AcquireAsync(CancellationToken.None);
+
+        Assert.False(limiter.Enabled);
+        Assert.Null(lease);
+    }
+
+    [Fact]
+    public async Task HibpRateLimitingHandler_RejectsWithoutLogger_WhenRateLimitIsExhausted()
+    {
+        var options = new HibpPasswordScreeningOptions
+        {
+            BaseAddress = new Uri("https://api.pwnedpasswords.com/"),
+            RateLimiting = new HibpRateLimitingOptions
+            {
+                Enabled = true,
+                TokenLimit = 1,
+                TokensPerPeriod = 1,
+                ReplenishmentPeriod = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            }
+        };
+        using var limiter = new HibpOutboundRateLimiter(options);
+        var handler = new HibpRateLimitingHandler(limiter)
+        {
+            InnerHandler = new StubHttpMessageHandler(_ => Ok($"{Sha1Suffix}:1"))
+        };
+        using var client = new HttpClient(handler);
+        var uri = new Uri("https://api.pwnedpasswords.com/range/ABCDE");
+
+        using HttpResponseMessage first = await client.GetAsync(uri);
+        using HttpResponseMessage second = await client.GetAsync(uri);
+
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, second.StatusCode);
+        Assert.True(second.Headers.Contains(HibpRateLimitingHandler.RateLimitedResponseHeader));
     }
 
     [Fact]

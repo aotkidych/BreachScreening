@@ -187,6 +187,35 @@ public sealed class HibpPasswordScreeningServiceTests
     }
 
     [Fact]
+    public void Constructor_ThrowsArgumentNullException_WhenHttpClientIsNull()
+    {
+        using var metrics = new HibpPasswordScreeningMetrics();
+
+        Assert.Throws<ArgumentNullException>(
+            () => new HibpPasswordScreeningService(null!, CreateOptions(), metrics));
+    }
+
+    [Fact]
+    public void Constructor_ThrowsArgumentNullException_WhenMetricsIsNull()
+    {
+        using var httpClient = new HttpClient(new RecordingHandler(
+            (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK))));
+
+        Assert.Throws<ArgumentNullException>(
+            () => new HibpPasswordScreeningService(httpClient, CreateOptions(), null!));
+    }
+
+    [Fact]
+    public async Task ScreenAsync_AcceptsInfiniteTimeout()
+    {
+        var (result, _) = await ScreenAsync(
+            respond: (_, _) => Task.FromResult(Ok($"{Sha1Suffix}:1")),
+            options: CreateOptions(timeout: Timeout.InfiniteTimeSpan));
+
+        Assert.Equal(PasswordScreeningStatus.Breached, result.Status);
+    }
+
+    [Fact]
     public async Task ScreenAsync_ThrowsArgumentNullException_WhenContextIsNull()
     {
         using var httpClient = new HttpClient(new RecordingHandler(

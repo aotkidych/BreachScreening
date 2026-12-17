@@ -40,6 +40,20 @@ public sealed class HibpPasswordScreeningOptionsTests
         Assert.NotEqual(overridden.UserAgent, fresh.UserAgent);
     }
 
+    [Fact]
+    public void Defaults_AreConfigured()
+    {
+        var options = CreateOptions();
+
+        Assert.Equal(HibpHashAlgorithm.Sha1, options.HashAlgorithm);
+        Assert.Equal(5, options.PrefixLength);
+        Assert.True(options.AddPadding);
+        Assert.Equal(TimeSpan.FromSeconds(5), options.Timeout);
+        Assert.True(options.EnableMetrics);
+        Assert.NotNull(options.RateLimiting);
+        Assert.True(options.RateLimiting.Enabled);
+    }
+
     private static HibpPasswordScreeningOptions CreateOptions() => new()
     {
         BaseAddress = new Uri("https://api.pwnedpasswords.com/")

@@ -91,6 +91,8 @@ public sealed class HibpPasswordScreeningServiceCollectionExtensionsTests
         Assert.True(configured.AddPadding);
         Assert.Equal(TimeSpan.FromSeconds(5), configured.Timeout);
         Assert.True(configured.EnableMetrics);
+        Assert.NotNull(configured.RateLimiting);
+        Assert.True(configured.RateLimiting.Enabled);
     }
 
     [Fact]

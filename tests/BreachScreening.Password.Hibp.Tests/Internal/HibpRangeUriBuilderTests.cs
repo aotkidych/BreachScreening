@@ -33,6 +33,18 @@ public sealed class HibpRangeUriBuilderTests
         Assert.Equal(expected, uri.AbsoluteUri);
     }
 
+    [Fact]
+    public void Constructor_ThrowsArgumentOutOfRangeException_WhenHashAlgorithmIsUnsupported()
+    {
+        HibpPasswordScreeningOptions options = CreateOptions("https://api.pwnedpasswords.com/");
+        options.HashAlgorithm = (HibpHashAlgorithm)999;
+
+        var exception = Assert.Throws<ArgumentOutOfRangeException>(
+            () => new HibpRangeUriBuilder(options));
+
+        Assert.Contains("Unsupported hash algorithm.", exception.Message);
+    }
+
     private static HibpPasswordScreeningOptions CreateOptions(
         string baseAddress,
         HibpHashAlgorithm hashAlgorithm = HibpHashAlgorithm.Sha1) => new()

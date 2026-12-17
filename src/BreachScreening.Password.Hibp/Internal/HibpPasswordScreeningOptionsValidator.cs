@@ -58,12 +58,9 @@ internal sealed class HibpPasswordScreeningOptionsValidator
                 "HashAlgorithm must be a defined HibpHashAlgorithm value.");
         }
 
-        int hashLength = options.HashAlgorithm switch
-        {
-            HibpHashAlgorithm.Sha1 => Sha1PasswordHasher.HashHexLength,
-            HibpHashAlgorithm.Ntlm => NtlmPasswordHasher.HashHexLength,
-            _ => 0
-        };
+        int hashLength = options.HashAlgorithm == HibpHashAlgorithm.Ntlm
+            ? NtlmPasswordHasher.HashHexLength
+            : Sha1PasswordHasher.HashHexLength;
 
         if (options.PrefixLength <= 0 || options.PrefixLength >= hashLength)
         {
