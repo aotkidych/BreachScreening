@@ -4,6 +4,7 @@ using BreachScreening.Password.AspNetCore.Identity.Mvc.Filters;
 using BreachScreening.Password.AspNetCore.Identity.Mvc.Models;
 using BreachScreening.Password.AspNetCore.Identity.Mvc.Services;
 using BreachScreening.Password.Hibp;
+using BreachScreening.Password.Hibp.Cache;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using OpenTelemetry.Exporter;
@@ -63,6 +64,8 @@ builder.Services
         options.UserAgent = "BreachScreening.Samples.Mvc/1.0";
         // Leave room for the resilience pipeline to enforce its shorter total timeout.
         options.Timeout = TimeSpan.FromSeconds(10);
+        // Outbound token-bucket throttling for HIBP requests; defaults to enabled.
+        builder.Configuration.GetSection("Hibp:RateLimiting").Bind(options.RateLimiting);
     })
     .AddStandardResilienceHandler(options =>
     {
@@ -70,6 +73,13 @@ builder.Services
         options.AttemptTimeout.Timeout = TimeSpan.FromSeconds(2);
         options.Retry.MaxRetryAttempts = 2;
     });
+
+builder.Services.AddHibpRangeCache(options =>
+{
+    builder.Configuration
+        .GetSection(HibpRangeCacheOptions.SectionName)
+        .Bind(options);
+});
 
 builder.Services.AddScoped<IPasswordScreeningUserState<ApplicationUser>, ApplicationUserState>();
 builder.Services.AddPasswordScreeningValidator<ApplicationUser>(options =>

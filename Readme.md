@@ -171,31 +171,52 @@ When rate limiting, retries, or timeouts eventually fail, screening returns `Not
 Reference `BreachScreening.Password.Hibp.Cache` and register FusionCache support:
 
 ```csharp
-using BreachScreening.Password.Hibp.Cache;
-using Microsoft.Extensions.Caching.Memory;
-using ZiggyCreatures.Caching.Fusion;
-
-// Bound from configuration on the client side (for example "HibpRangeCache" section).
-long memoryEntryLimit = configuration.GetValue<long?>("HibpRangeCache:MemoryEntryLimit") ?? 10_000;
-TimeSpan duration = configuration.GetValue<TimeSpan?>("HibpRangeCache:Duration") ?? TimeSpan.FromHours(12);
-string keyPrefix = configuration["HibpRangeCache:KeyPrefix"]
-    ?? HibpRangeCacheOptions.DefaultKeyPrefix;
-
-services.AddMemoryCache(memoryCacheOptions =>
-{
-    memoryCacheOptions.SizeLimit = memoryEntryLimit;
-});
-
 services.AddHibpRangeCache(options =>
 {
-    options.KeyPrefix = keyPrefix;
-})
-.WithRegisteredMemoryCache()
-.WithDefaultEntryOptions(entryOptions =>
-{
-    entryOptions.Duration = duration;
-    entryOptions.Size = 1; // One unit per cached range entry.
+    configuration
+        .GetSection(HibpRangeCacheOptions.SectionName)
+        .Bind(options);
 });
 ```
 
-`AddHibpRangeCache` returns `IFusionCacheBuilder`, so FusionCache configuration such as entry duration and memory limits is left to the client and can be chained with any `IFusionCacheBuilder` extension. With `Size = 1`, `MemoryCacheOptions.SizeLimit` limits the number of cached range entries; alternatively use `.WithMemoryCache(...)` to supply a dedicated `IMemoryCache` instance. It adds a caching `DelegatingHandler` to the named HIBP `HttpClient` (`HibpPasswordScreeningServiceCollectionExtensions.HttpClientName`). The handler caches range responses keyed by request URI and the `Add-Padding` header, sends `If-None-Match` / `If-Modified-Since` from cached `ETag` / `Last-Modified` values, turns `304 Not Modified` into a synthetic `200 OK` using the cached body, and buffers and caches successful responses. Register it either before or after `AddHibpPasswordScreening`.
+By default this binds the `Hibp:RangeCache` section:
+
+```json
+"Hibp": {
+  "RangeCache": {
+    "KeyPrefix": "BreachScreening.Password.Hibp:range:",
+    "MaxEntries": 1024,
+    "Duration": "12:00:00"
+  }
+}
+```
+
+`HibpRangeCacheOptions` defaults to `SectionName = "Hibp:RangeCache"`, `CacheName = "BreachScreening.Password.Hibp.RangeCache"`, `KeyPrefix = "BreachScreening.Password.Hibp:range:"`, `MaxEntries = 1024`, and `Duration = 12h`. `AddHibpRangeCache` returns `IFusionCacheBuilder`, so additional FusionCache configuration can be chained with any `IFusionCacheBuilder` extension. `SectionName` and `CacheName` are constants; the configurable options, defaults, and validation limits are:
+
+| Option | Default | Min | Max |
+|---|---|---|---|
+| `KeyPrefix` | `"BreachScreening.Password.Hibp:range:"` | Non-empty, non-whitespace string | No fixed limit |
+| `MaxEntries` | `1024` | `1` | `1,000,000` |
+| `Duration` | `12` hours | `> 0` (positive) | `365` days |
+
+Invalid option values fail startup with `OptionsValidationException`.
+
+The library uses a dedicated `MemoryCache` instance and a dedicated named FusionCache (`HibpRangeCacheOptions.CacheName`); it does not modify the host's `IMemoryCache`/`MemoryCacheOptions` or default `IFusionCache`. With `Size = 1` per cached range entry, `MaxEntries` limits the number of cached range entries in that dedicated cache. When the cache is full, `MemoryCache` compacts and evicts existing entries using its normal eviction rules rather than failing the write. A later request for an evicted range misses the cache, performs an unconditional HIBP GET, and repopulates the entry. If traffic spans more than the configured entry limit, cache churn reduces hit effectiveness and increases full range downloads.
+
+### Cache memory estimate
+
+`MaxEntries` limits entry count, not bytes. Each entry stores the raw HIBP response body (`byte[]`) plus `ETag`, `Last-Modified`, cache key, and FusionCache/MemoryCache metadata (roughly `0.5–1 KB` overhead per entry). HIBP range line length is roughly 40–42 bytes; an average response is roughly `25 KB` without padding and `40 KB` with `Add-Padding: true` (individual ranges can vary). Approximate body memory is therefore:
+
+```text
+approx memory ≈ MaxEntries × (response body bytes + ~0.5–1 KB metadata)
+```
+
+| `MaxEntries` | Setting | No padding (~25 KB/entry) | Padding enabled (~40 KB/entry) |
+|---|---|---|---|
+| `1` | Min | ~25 KB | ~40 KB |
+| `1024` | Default | ~25 MB | ~40 MB |
+| `1,000,000` | Max | ~25 GB | ~40 GB |
+
+Add roughly `0.5–1 MB` of metadata at the default `1024` entries (about `0.5–1 GB` at the `1,000,000` maximum). With `Add-Padding` enabled (the default), bodies are larger and more uniform; `1,000,000` entries is a validation ceiling, not a recommended production value. For memory-constrained hosts, keep `MaxEntries` low or use a byte-based cache sizing strategy instead of entry count.
+
+The cache package adds a caching `DelegatingHandler` to the named HIBP `HttpClient` (`HibpPasswordScreeningServiceCollectionExtensions.HttpClientName`). The handler caches range responses keyed by request URI and the `Add-Padding` header, sends `If-None-Match` / `If-Modified-Since` from cached `ETag` / `Last-Modified` values, turns `304 Not Modified` into a synthetic `200 OK` using the cached body, and buffers and caches successful responses. Register it either before or after `AddHibpPasswordScreening`.

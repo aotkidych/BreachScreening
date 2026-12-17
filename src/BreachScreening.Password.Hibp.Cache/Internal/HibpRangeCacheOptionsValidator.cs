@@ -1,0 +1,38 @@
+using Microsoft.Extensions.Options;
+
+namespace BreachScreening.Password.Hibp.Cache.Internal;
+
+internal sealed class HibpRangeCacheOptionsValidator : IValidateOptions<HibpRangeCacheOptions>
+{
+    public ValidateOptionsResult Validate(string? name, HibpRangeCacheOptions options)
+    {
+        if (options is null)
+        {
+            return ValidateOptionsResult.Fail(
+                $"{nameof(HibpRangeCacheOptions)} must not be null.");
+        }
+
+        var failures = new List<string>();
+
+        if (string.IsNullOrWhiteSpace(options.KeyPrefix))
+        {
+            failures.Add("KeyPrefix must be provided.");
+        }
+
+        if (options.MaxEntries <= 0 || options.MaxEntries > HibpRangeCacheOptions.MaxAllowedEntries)
+        {
+            failures.Add(
+                $"MaxEntries must be between 1 and {HibpRangeCacheOptions.MaxAllowedEntries}.");
+        }
+
+        if (options.Duration <= TimeSpan.Zero
+            || options.Duration > HibpRangeCacheOptions.MaxAllowedDuration)
+        {
+            failures.Add("Duration must be positive and no longer than 365 days.");
+        }
+
+        return failures.Count == 0
+            ? ValidateOptionsResult.Success
+            : ValidateOptionsResult.Fail(failures);
+    }
+}

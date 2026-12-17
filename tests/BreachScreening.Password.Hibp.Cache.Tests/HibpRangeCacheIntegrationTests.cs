@@ -101,7 +101,9 @@ public sealed class HibpRangeCacheIntegrationTests
             handler,
             options => options.KeyPrefix = "custom:");
         var service = provider.GetRequiredService<IPasswordScreeningService>();
-        var cache = provider.GetRequiredService<IFusionCache>();
+        var cache = provider
+            .GetRequiredService<IFusionCacheProvider>()
+            .GetCache(HibpRangeCacheOptions.CacheName);
 
         await service.ScreenAsync(new PasswordScreeningContext(Password));
 
@@ -147,6 +149,43 @@ public sealed class HibpRangeCacheIntegrationTests
     }
 
     [Fact]
+    public async Task AddHibpRangeCache_StoresEntriesInDedicatedCache_NotHostDefaultFusionCache()
+    {
+        var handler = new StubHttpMessageHandler((_, _) =>
+            OkWithValidators($"{Sha1Suffix}:3", "\"etag-v1\""));
+        var services = new ServiceCollection();
+        services.AddMemoryCache();
+        services.AddFusionCache()
+            .WithDefaultEntryOptions(options => options.Duration = TimeSpan.FromMinutes(5));
+        services
+            .AddHibpPasswordScreening(options =>
+            {
+                options.BaseAddress = new Uri("https://api.pwnedpasswords.com/");
+                options.UserAgent = "BreachScreening.Tests/1.0";
+            })
+            .ConfigurePrimaryHttpMessageHandler(() => handler);
+        services.AddHibpRangeCache(options => options.KeyPrefix = "dedicated:");
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        var service = provider.GetRequiredService<IPasswordScreeningService>();
+        await service.ScreenAsync(new PasswordScreeningContext(Password));
+
+        const string cacheKey =
+            $"dedicated:https://api.pwnedpasswords.com/range/{Sha1Prefix}|true";
+        IFusionCache hibpCache = provider
+            .GetRequiredService<IFusionCacheProvider>()
+            .GetCache(HibpRangeCacheOptions.CacheName);
+        IFusionCache hostCache = provider.GetRequiredService<IFusionCache>();
+
+        Assert.NotNull(await hibpCache.GetOrDefaultAsync<HibpRangeCacheEntry?>(
+            cacheKey,
+            defaultValue: null));
+        Assert.Null(await hostCache.GetOrDefaultAsync<HibpRangeCacheEntry?>(
+            cacheKey,
+            defaultValue: null));
+    }
+
+    [Fact]
     public async Task AddHibpRangeCache_ReturnsFusionCacheBuilder_ForClientSideConfiguration()
     {
         var services = new ServiceCollection();
@@ -154,7 +193,9 @@ public sealed class HibpRangeCacheIntegrationTests
             .WithDefaultEntryOptions(options => options.Duration = TimeSpan.FromHours(12));
 
         await using ServiceProvider provider = services.BuildServiceProvider();
-        var cache = provider.GetRequiredService<IFusionCache>();
+        var cache = provider
+            .GetRequiredService<IFusionCacheProvider>()
+            .GetCache(HibpRangeCacheOptions.CacheName);
 
         Assert.Equal(TimeSpan.FromHours(12), cache.DefaultEntryOptions.Duration);
     }

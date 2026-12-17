@@ -1,13 +1,16 @@
-using BreachScreening.Password.Hibp;
 using BreachScreening.Password.Hibp.Cache.Internal;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 using ZiggyCreatures.Caching.Fusion;
 
 namespace BreachScreening.Password.Hibp.Cache;
 
 public static class HibpRangeCacheServiceCollectionExtensions
 {
+    private static readonly object MemoryCacheKey = new();
+
     public static IFusionCacheBuilder AddHibpRangeCache(
         this IServiceCollection services,
         Action<HibpRangeCacheOptions>? configureOptions = null)
@@ -20,11 +23,46 @@ public static class HibpRangeCacheServiceCollectionExtensions
             services.Configure(configureOptions);
         }
 
+        services.AddOptions<HibpRangeCacheOptions>()
+            .ValidateOnStart();
+
+        services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<
+                IValidateOptions<HibpRangeCacheOptions>,
+                HibpRangeCacheOptionsValidator>());
+
+        // Use a dedicated memory cache so the host's IMemoryCache and MemoryCacheOptions
+        // remain isolated. Size is measured in entries (Size = 1 per cached range). With
+        // Add-Padding enabled, each response body is larger, so actual memory is roughly
+        // maxEntries * body size.
+        services.AddKeyedSingleton<IMemoryCache>(
+            MemoryCacheKey,
+            (provider, _) =>
+            {
+                HibpRangeCacheOptions cacheOptions =
+                    provider.GetRequiredService<IOptions<HibpRangeCacheOptions>>().Value;
+
+                return new MemoryCache(new MemoryCacheOptions
+                {
+                    SizeLimit = cacheOptions.MaxEntries
+                });
+            });
+
         services.TryAddTransient<CachingHibpRangeHandler>();
         services
             .AddHttpClient(HibpPasswordScreeningServiceCollectionExtensions.HttpClientName)
             .AddHttpMessageHandler<CachingHibpRangeHandler>();
 
-        return services.AddFusionCache();
+        return services.AddFusionCache(HibpRangeCacheOptions.CacheName)
+            .WithMemoryCache(
+                provider => provider.GetRequiredKeyedService<IMemoryCache>(MemoryCacheKey))
+            .WithOptions((provider, options) =>
+            {
+                HibpRangeCacheOptions cacheOptions =
+                    provider.GetRequiredService<IOptions<HibpRangeCacheOptions>>().Value;
+
+                options.DefaultEntryOptions.Duration = cacheOptions.Duration;
+                options.DefaultEntryOptions.Size = 1;
+            });
     }
 }

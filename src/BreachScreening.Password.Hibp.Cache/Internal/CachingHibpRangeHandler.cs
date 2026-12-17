@@ -10,11 +10,11 @@ internal sealed class CachingHibpRangeHandler : DelegatingHandler
     private readonly string _keyPrefix;
 
     public CachingHibpRangeHandler(
-        IFusionCache cache,
+        IFusionCacheProvider cacheProvider,
         IOptions<HibpRangeCacheOptions>? options = null)
     {
-        ArgumentNullException.ThrowIfNull(cache);
-        _cache = cache;
+        ArgumentNullException.ThrowIfNull(cacheProvider);
+        _cache = cacheProvider.GetCache(HibpRangeCacheOptions.CacheName);
         _keyPrefix = options?.Value.KeyPrefix ?? HibpRangeCacheOptions.DefaultKeyPrefix;
     }
 

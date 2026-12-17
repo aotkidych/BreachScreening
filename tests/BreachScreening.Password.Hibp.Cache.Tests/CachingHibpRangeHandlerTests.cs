@@ -12,7 +12,7 @@ namespace BreachScreening.Password.Hibp.Cache.Tests;
 public sealed class CachingHibpRangeHandlerTests
 {
     [Fact]
-    public void CachingHibpRangeHandler_ThrowsArgumentNullException_WhenCacheIsNull()
+    public void CachingHibpRangeHandler_ThrowsArgumentNullException_WhenCacheProviderIsNull()
     {
         Assert.Throws<ArgumentNullException>(() =>
             new CachingHibpRangeHandler(null!));
@@ -24,7 +24,8 @@ public sealed class CachingHibpRangeHandlerTests
         var services = new ServiceCollection();
         services.AddHibpRangeCache(options => options.KeyPrefix = "test:");
         await using ServiceProvider provider = services.BuildServiceProvider();
-        var cache = provider.GetRequiredService<IFusionCache>();
+        var cacheProvider = provider.GetRequiredService<IFusionCacheProvider>();
+        var cache = cacheProvider.GetCache(HibpRangeCacheOptions.CacheName);
         var inner = new StubHttpMessageHandler((index, _) => index switch
         {
             0 => OkWithValidators("Alpha:1", "\"etag-a\""),
@@ -32,7 +33,7 @@ public sealed class CachingHibpRangeHandlerTests
             _ => new HttpResponseMessage(HttpStatusCode.NotModified)
         });
         var handler = new CachingHibpRangeHandler(
-            cache,
+            cacheProvider,
             Options.Create(new HibpRangeCacheOptions { KeyPrefix = "test:" }))
         {
             InnerHandler = inner
@@ -71,8 +72,8 @@ public sealed class CachingHibpRangeHandlerTests
         var services = new ServiceCollection();
         services.AddHibpRangeCache();
         await using ServiceProvider provider = services.BuildServiceProvider();
-        var cache = provider.GetRequiredService<IFusionCache>();
-        var handler = new CachingHibpRangeHandler(cache)
+        var cacheProvider = provider.GetRequiredService<IFusionCacheProvider>();
+        var handler = new CachingHibpRangeHandler(cacheProvider)
         {
             InnerHandler = new StubHttpMessageHandler((_, _) =>
                 new HttpResponseMessage(HttpStatusCode.NotModified))
@@ -83,6 +84,102 @@ public sealed class CachingHibpRangeHandlerTests
             new Uri("https://example.com/range/ABCDE"));
 
         Assert.Equal(HttpStatusCode.NotModified, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task SendAsync_CachesAndSendsLastModified_WhenOnlyLastModifiedIsPresent()
+    {
+        var lastModified = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
+        var services = new ServiceCollection();
+        services.AddHibpRangeCache();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        var cacheProvider = provider.GetRequiredService<IFusionCacheProvider>();
+        var cache = cacheProvider.GetCache(HibpRangeCacheOptions.CacheName);
+        var inner = new StubHttpMessageHandler((index, _) => index == 0
+            ? OkWithLastModified("Alpha:1", lastModified)
+            : new HttpResponseMessage(HttpStatusCode.NotModified));
+        var handler = new CachingHibpRangeHandler(cacheProvider)
+        {
+            InnerHandler = inner
+        };
+        using var client = new HttpClient(handler);
+        var uri = new Uri("https://example.com/range/ABCDE");
+
+        string firstBody = await SendAsync(client, uri, addPadding: false);
+        string secondBody = await SendAsync(client, uri, addPadding: false);
+
+        Assert.Equal("Alpha:1", firstBody);
+        Assert.Equal("Alpha:1", secondBody);
+        Assert.Equal(2, inner.CallCount);
+        Assert.Null(inner.IfNoneMatches[0]);
+        Assert.Null(inner.IfNoneMatches[1]);
+        Assert.Null(inner.IfModifiedSinces[0]);
+        Assert.Equal(lastModified, inner.IfModifiedSinces[1]);
+
+        HibpRangeCacheEntry? entry = await cache.GetOrDefaultAsync<HibpRangeCacheEntry?>(
+            $"{HibpRangeCacheOptions.DefaultKeyPrefix}{uri.AbsoluteUri}|false",
+            defaultValue: null);
+        Assert.NotNull(entry);
+        Assert.Null(entry.ETag);
+        Assert.Equal(lastModified, entry.LastModified);
+    }
+
+    [Fact]
+    public async Task SendAsync_PassesThroughNonGetAndNullUriRequests()
+    {
+        var services = new ServiceCollection();
+        services.AddHibpRangeCache();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        var cacheProvider = provider.GetRequiredService<IFusionCacheProvider>();
+        var inner = new StubHttpMessageHandler((_, _) => new HttpResponseMessage(HttpStatusCode.OK));
+        var handler = new CachingHibpRangeHandler(cacheProvider)
+        {
+            InnerHandler = inner
+        };
+        using var invoker = new HttpMessageInvoker(handler);
+
+        using var nonGetRequest = new HttpRequestMessage(
+            HttpMethod.Post,
+            new Uri("https://example.com/range/ABCDE"));
+        using HttpResponseMessage nonGetResponse = await invoker.SendAsync(
+            nonGetRequest,
+            CancellationToken.None);
+
+        using var nullUriRequest = new HttpRequestMessage(HttpMethod.Get, (Uri?)null);
+        using HttpResponseMessage nullUriResponse = await invoker.SendAsync(
+            nullUriRequest,
+            CancellationToken.None);
+
+        Assert.Equal(HttpStatusCode.OK, nonGetResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, nullUriResponse.StatusCode);
+        Assert.Equal(2, inner.CallCount);
+    }
+
+    [Fact]
+    public async Task SendAsync_PassesThroughUnsuccessfulResponse_WithoutCaching()
+    {
+        var services = new ServiceCollection();
+        services.AddHibpRangeCache();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        var cacheProvider = provider.GetRequiredService<IFusionCacheProvider>();
+        var cache = cacheProvider.GetCache(HibpRangeCacheOptions.CacheName);
+        var inner = new StubHttpMessageHandler((_, _) =>
+            new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+        var handler = new CachingHibpRangeHandler(cacheProvider)
+        {
+            InnerHandler = inner
+        };
+        using var client = new HttpClient(handler);
+        var uri = new Uri("https://example.com/range/ABCDE");
+
+        using HttpResponseMessage response = await client.GetAsync(uri);
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Equal(1, inner.CallCount);
+        HibpRangeCacheEntry? entry = await cache.GetOrDefaultAsync<HibpRangeCacheEntry?>(
+            $"{HibpRangeCacheOptions.DefaultKeyPrefix}{uri.AbsoluteUri}|false",
+            defaultValue: null);
+        Assert.Null(entry);
     }
 
     private static async Task<string> SendAsync(HttpClient client, Uri uri, bool addPadding)
@@ -107,6 +204,16 @@ public sealed class CachingHibpRangeHandlerTests
         return response;
     }
 
+    private static HttpResponseMessage OkWithLastModified(string body, DateTimeOffset lastModified)
+    {
+        var response = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(body, Encoding.UTF8)
+        };
+        response.Content.Headers.LastModified = lastModified;
+        return response;
+    }
+
     private sealed class StubHttpMessageHandler : HttpMessageHandler
     {
         private readonly Func<int, HttpRequestMessage, HttpResponseMessage> _respond;
@@ -120,6 +227,8 @@ public sealed class CachingHibpRangeHandlerTests
 
         public List<string?> IfNoneMatches { get; } = [];
 
+        public List<DateTimeOffset?> IfModifiedSinces { get; } = [];
+
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
             CancellationToken cancellationToken)
@@ -130,6 +239,7 @@ public sealed class CachingHibpRangeHandlerTests
                 request.Headers.TryGetValues("If-None-Match", out IEnumerable<string>? values)
                     ? string.Join(",", values)
                     : null);
+            IfModifiedSinces.Add(request.Headers.IfModifiedSince);
 
             return Task.FromResult(_respond(index, request));
         }
