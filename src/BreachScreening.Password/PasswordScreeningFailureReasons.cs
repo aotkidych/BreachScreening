@@ -19,4 +19,9 @@ public static class PasswordScreeningFailureReasons
     /// The screening provider returned a response that could not be interpreted.
     /// </summary>
     public const string InvalidResponse = "invalid_response";
+
+    /// <summary>
+    /// The screening request was rejected by the configured outbound rate limiter.
+    /// </summary>
+    public const string RateLimited = "rate_limited";
 }

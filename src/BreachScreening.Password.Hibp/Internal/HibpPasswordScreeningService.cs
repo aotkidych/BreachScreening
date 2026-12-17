@@ -77,7 +77,11 @@ internal sealed class HibpPasswordScreeningService : IPasswordScreeningService
                 .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, requestToken)
                 .ConfigureAwait(false);
 
-            if (!response.IsSuccessStatusCode)
+            if (response.Headers.Contains(HibpRateLimitingHandler.RateLimitedResponseHeader))
+            {
+                result = PasswordScreeningResult.NotVerified(PasswordScreeningFailureReasons.RateLimited);
+            }
+            else if (!response.IsSuccessStatusCode)
             {
                 _logger.LogWarning(
                     "HIBP returned unsuccessful HTTP status {StatusCode}.",

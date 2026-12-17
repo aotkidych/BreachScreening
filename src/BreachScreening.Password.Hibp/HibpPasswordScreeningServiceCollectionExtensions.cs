@@ -34,9 +34,15 @@ public static class HibpPasswordScreeningServiceCollectionExtensions
             provider.GetRequiredService<IOptions<HibpPasswordScreeningOptions>>().Value);
 
         services.TryAddSingleton<HibpPasswordScreeningMetrics>();
+        services.TryAddSingleton<HibpOutboundRateLimiter>();
+        services.TryAddTransient(static provider =>
+            new HibpRateLimitingHandler(
+                provider.GetRequiredService<HibpOutboundRateLimiter>(),
+                provider.GetService<ILogger<HibpRateLimitingHandler>>()));
 
         IHttpClientBuilder httpClientBuilder = services
             .AddHttpClient(HttpClientName)
+            .AddHttpMessageHandler<HibpRateLimitingHandler>()
             .ConfigurePrimaryHttpMessageHandler(static () => new SocketsHttpHandler
             {
                 AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate

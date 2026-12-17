@@ -91,6 +91,7 @@ public sealed class HibpPasswordScreeningMetricsTests
     [InlineData(PasswordScreeningFailureReasons.Timeout)]
     [InlineData(PasswordScreeningFailureReasons.Unavailable)]
     [InlineData(PasswordScreeningFailureReasons.InvalidResponse)]
+    [InlineData(PasswordScreeningFailureReasons.RateLimited)]
     public void Record_NotVerified_RecordsFailureReasonTag(string reason)
     {
         using var capture = new MetricsCapture();

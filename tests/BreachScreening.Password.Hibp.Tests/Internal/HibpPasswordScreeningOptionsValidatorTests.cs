@@ -155,6 +155,82 @@ public sealed class HibpPasswordScreeningOptionsValidatorTests
     }
 
     [Fact]
+    public void Validate_ThrowsArgumentException_WhenRateLimitingIsNull()
+    {
+        var options = CreateValidOptions();
+        options.RateLimiting = null!;
+
+        var exception = Assert.Throws<ArgumentException>(
+            () => HibpPasswordScreeningOptionsValidator.Validate(options));
+
+        Assert.Contains("RateLimiting", exception.Message);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void Validate_ThrowsArgumentOutOfRangeException_WhenRateLimitTokenLimitIsNotPositive(int tokenLimit)
+    {
+        var options = CreateValidOptions();
+        options.RateLimiting.TokenLimit = tokenLimit;
+
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => HibpPasswordScreeningOptionsValidator.Validate(options));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void Validate_ThrowsArgumentOutOfRangeException_WhenRateLimitTokensPerPeriodIsNotPositive(int tokensPerPeriod)
+    {
+        var options = CreateValidOptions();
+        options.RateLimiting.TokensPerPeriod = tokensPerPeriod;
+
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => HibpPasswordScreeningOptionsValidator.Validate(options));
+    }
+
+    [Fact]
+    public void Validate_ThrowsArgumentOutOfRangeException_WhenRateLimitReplenishmentPeriodIsNotPositive()
+    {
+        var options = CreateValidOptions();
+        options.RateLimiting.ReplenishmentPeriod = TimeSpan.Zero;
+
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => HibpPasswordScreeningOptionsValidator.Validate(options));
+    }
+
+    [Fact]
+    public void Validate_ThrowsArgumentOutOfRangeException_WhenRateLimitQueueLimitIsNegative()
+    {
+        var options = CreateValidOptions();
+        options.RateLimiting.QueueLimit = -1;
+
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => HibpPasswordScreeningOptionsValidator.Validate(options));
+    }
+
+    [Fact]
+    public void Validate_ThrowsArgumentOutOfRangeException_WhenRateLimitQueueProcessingOrderIsUndefined()
+    {
+        var options = CreateValidOptions();
+        options.RateLimiting.QueueProcessingOrder = (System.Threading.RateLimiting.QueueProcessingOrder)999;
+
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => HibpPasswordScreeningOptionsValidator.Validate(options));
+    }
+
+    [Fact]
+    public void Validate_AcceptsInvalidRateLimitingValues_WhenDisabled()
+    {
+        var options = CreateValidOptions();
+        options.RateLimiting.Enabled = false;
+        options.RateLimiting.TokenLimit = 0;
+
+        HibpPasswordScreeningOptionsValidator.Validate(options);
+    }
+
+    [Fact]
     public void Validate_Instance_ReturnsFailed_WhenOptionsIsNull()
     {
         var validator = new HibpPasswordScreeningOptionsValidator();

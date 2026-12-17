@@ -70,5 +70,57 @@ internal sealed class HibpPasswordScreeningOptionsValidator
                 nameof(options),
                 $"PrefixLength must be between 1 and {hashLength - 1}.");
         }
+
+        ValidateRateLimiting(options.RateLimiting);
+    }
+
+    private static void ValidateRateLimiting(HibpRateLimitingOptions? rateLimiting)
+    {
+        if (rateLimiting is null)
+        {
+            throw new ArgumentException(
+                "RateLimiting must not be null.",
+                nameof(HibpPasswordScreeningOptions.RateLimiting));
+        }
+
+        if (!rateLimiting.Enabled)
+        {
+            return;
+        }
+
+        if (rateLimiting.TokenLimit <= 0)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(HibpPasswordScreeningOptions.RateLimiting),
+                "RateLimiting.TokenLimit must be positive.");
+        }
+
+        if (rateLimiting.TokensPerPeriod <= 0)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(HibpPasswordScreeningOptions.RateLimiting),
+                "RateLimiting.TokensPerPeriod must be positive.");
+        }
+
+        if (rateLimiting.ReplenishmentPeriod <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(HibpPasswordScreeningOptions.RateLimiting),
+                "RateLimiting.ReplenishmentPeriod must be positive.");
+        }
+
+        if (rateLimiting.QueueLimit < 0)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(HibpPasswordScreeningOptions.RateLimiting),
+                "RateLimiting.QueueLimit must be zero or positive.");
+        }
+
+        if (!Enum.IsDefined(rateLimiting.QueueProcessingOrder))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(HibpPasswordScreeningOptions.RateLimiting),
+                "RateLimiting.QueueProcessingOrder must be a defined QueueProcessingOrder value.");
+        }
     }
 }

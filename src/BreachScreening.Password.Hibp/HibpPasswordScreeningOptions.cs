@@ -41,6 +41,11 @@ public sealed class HibpPasswordScreeningOptions
     /// </summary>
     public bool EnableMetrics { get; set; } = true;
 
+    /// <summary>
+    /// Outbound rate limiting options for HIBP requests.
+    /// </summary>
+    public HibpRateLimitingOptions RateLimiting { get; set; } = new();
+
     private static string CreateDefaultUserAgent()
     {
         var assembly = typeof(HibpPasswordScreeningOptions).Assembly;
