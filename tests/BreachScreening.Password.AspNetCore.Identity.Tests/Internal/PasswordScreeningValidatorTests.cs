@@ -111,6 +111,7 @@ public sealed class PasswordScreeningValidatorTests
     [InlineData(PasswordScreeningFailureReasons.Timeout)]
     [InlineData(PasswordScreeningFailureReasons.Unavailable)]
     [InlineData(PasswordScreeningFailureReasons.InvalidResponse)]
+    [InlineData(PasswordScreeningFailureReasons.RateLimited)]
     public async Task ValidateAsync_AllowsPasswordAndLogsWarning_WhenNotVerified(string reason)
     {
         const string password = "s3cret-unverified-password";
@@ -144,6 +145,7 @@ public sealed class PasswordScreeningValidatorTests
     [InlineData(PasswordScreeningFailureReasons.Timeout)]
     [InlineData(PasswordScreeningFailureReasons.Unavailable)]
     [InlineData(PasswordScreeningFailureReasons.InvalidResponse)]
+    [InlineData(PasswordScreeningFailureReasons.RateLimited)]
     public async Task ValidateAsync_RejectsPasswordAndLogsWarning_WhenNotVerifiedAndConfiguredFailClosed(string reason)
     {
         const string password = "s3cret-unverified-password";
@@ -263,6 +265,7 @@ public sealed class PasswordScreeningValidatorTests
     [InlineData(PasswordScreeningFailureReasons.Timeout)]
     [InlineData(PasswordScreeningFailureReasons.Unavailable)]
     [InlineData(PasswordScreeningFailureReasons.InvalidResponse)]
+    [InlineData(PasswordScreeningFailureReasons.RateLimited)]
     public async Task ValidateAsync_AllowsPasswordMarksChangeRequiredAndLogsWarning_WhenNotVerifiedAndConfiguredRequireChange(
         string reason)
     {

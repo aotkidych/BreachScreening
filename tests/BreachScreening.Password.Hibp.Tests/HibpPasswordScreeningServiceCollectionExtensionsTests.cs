@@ -191,6 +191,23 @@ public sealed class HibpPasswordScreeningServiceCollectionExtensionsTests
     }
 
     [Fact]
+    public async Task AddHibpPasswordScreening_ValidatesOptionsOnStart_WhenBaseAddressIsInsecureHttp()
+    {
+        var services = new ServiceCollection();
+        services.AddHibpPasswordScreening(options =>
+        {
+            options.BaseAddress = new Uri("http://api.pwnedpasswords.com/");
+        });
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+        var startupValidator = provider.GetRequiredService<IAsyncStartupValidator>();
+
+        var exception = await Assert.ThrowsAsync<OptionsValidationException>(
+            async () => await startupValidator.ValidateAsync(CancellationToken.None));
+        Assert.Contains("AllowInsecureHttp", exception.Message);
+    }
+
+    [Fact]
     public async Task AddHibpPasswordScreening_UsesDefaultUserAgent_WhenNotConfigured()
     {
         var services = new ServiceCollection();

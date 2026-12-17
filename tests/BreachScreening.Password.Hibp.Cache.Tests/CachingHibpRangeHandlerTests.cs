@@ -288,6 +288,72 @@ public sealed class CachingHibpRangeHandlerTests
     }
 
     [Fact]
+    public async Task SendAsync_PassesThroughUnsuccessfulResponse_WhenCachedEntryExists()
+    {
+        var services = new ServiceCollection();
+        services.AddHibpRangeCache();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        var cacheProvider = provider.GetRequiredService<IFusionCacheProvider>();
+        var cache = cacheProvider.GetCache(HibpRangeCacheOptions.CacheName);
+        var inner = new StubHttpMessageHandler((index, _) => index == 0
+            ? OkWithValidators("Alpha:1", "\"etag-a\"")
+            : new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+        var handler = new CachingHibpRangeHandler(cacheProvider)
+        {
+            InnerHandler = inner
+        };
+        using var client = new HttpClient(handler);
+        var uri = new Uri("https://example.com/range/ABCDE");
+
+        string firstBody = await SendAsync(client, uri, addPadding: false);
+        using HttpResponseMessage response = await client.GetAsync(uri);
+
+        Assert.Equal("Alpha:1", firstBody);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Equal(2, inner.CallCount);
+        HibpRangeCacheEntry? entry = await cache.GetOrDefaultAsync<HibpRangeCacheEntry?>(
+            $"{HibpRangeCacheOptions.DefaultKeyPrefix}{uri.AbsoluteUri}|false",
+            defaultValue: null);
+        Assert.NotNull(entry);
+        Assert.Equal("Alpha:1", Encoding.UTF8.GetString(entry.Body));
+    }
+
+    [Fact]
+    public async Task SendAsync_PropagatesHttpRequestException_WhenBodyExceedsMaximumSizeWithCachedEntry()
+    {
+        var services = new ServiceCollection();
+        services.AddHibpRangeCache();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        var cacheProvider = provider.GetRequiredService<IFusionCacheProvider>();
+        var cache = cacheProvider.GetCache(HibpRangeCacheOptions.CacheName);
+        var inner = new StubHttpMessageHandler((index, _) => index == 0
+            ? OkWithValidators("Alpha:1", "\"etag-a\"")
+            : new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(
+                    new byte[CachingHibpRangeHandler.MaxResponseBodyBytes + 1])
+            });
+        var handler = new CachingHibpRangeHandler(cacheProvider)
+        {
+            InnerHandler = inner
+        };
+        using var client = new HttpClient(handler);
+        var uri = new Uri("https://example.com/range/ABCDE");
+
+        string firstBody = await SendAsync(client, uri, addPadding: false);
+        await Assert.ThrowsAsync<HttpRequestException>(
+            () => SendAsync(client, uri, addPadding: false));
+
+        Assert.Equal("Alpha:1", firstBody);
+        Assert.Equal(2, inner.CallCount);
+        HibpRangeCacheEntry? entry = await cache.GetOrDefaultAsync<HibpRangeCacheEntry?>(
+            $"{HibpRangeCacheOptions.DefaultKeyPrefix}{uri.AbsoluteUri}|false",
+            defaultValue: null);
+        Assert.NotNull(entry);
+        Assert.Equal("Alpha:1", Encoding.UTF8.GetString(entry.Body));
+    }
+
+    [Fact]
     public async Task SendAsync_PropagatesHttpRequestException_WhenRequestThrowsWithoutCachedEntry()
     {
         var services = new ServiceCollection();

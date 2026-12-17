@@ -117,6 +117,17 @@ public sealed class HibpRangeSuffixMatcherTests
     }
 
     [Fact]
+    public async Task MatchAsync_ReturnsNotVerifiedInvalidResponse_WhenOnlyLineIsOverlong()
+    {
+        string body = new('A', HibpRangeSuffixMatcher.MaxLineLength + 1);
+
+        PasswordScreeningResult result = await MatchAsync(body);
+
+        Assert.Equal(PasswordScreeningStatus.NotVerified, result.Status);
+        Assert.Equal(PasswordScreeningFailureReasons.InvalidResponse, result.FailureReason);
+    }
+
+    [Fact]
     public async Task MatchAsync_HandlesCarriageReturnOnlyLineEndings()
     {
         PasswordScreeningResult result = await MatchAsync($"FGHIJ:2\r{DefaultSuffix}:3");

@@ -177,6 +177,35 @@ public sealed class HibpPasswordScreeningServiceTests
     }
 
     [Fact]
+    public void Constructor_ThrowsArgumentException_WhenBaseAddressIsHttpAndAllowInsecureHttpIsNotEnabled()
+    {
+        using var httpClient = new HttpClient(new RecordingHandler(
+            (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK))));
+        using var metrics = new HibpPasswordScreeningMetrics();
+        HibpPasswordScreeningOptions options = CreateOptions(baseAddress: "http://api.pwnedpasswords.com/");
+
+        var exception = Assert.Throws<ArgumentException>(
+            () => new HibpPasswordScreeningService(httpClient, options, metrics));
+
+        Assert.Contains("AllowInsecureHttp", exception.Message);
+    }
+
+    [Fact]
+    public async Task ScreenAsync_UsesHttpBaseAddress_WhenAllowInsecureHttpIsEnabled()
+    {
+        var (result, handler) = await ScreenAsync(
+            respond: (_, _) => Task.FromResult(Ok($"{Sha1Suffix}:1")),
+            options: CreateOptions(
+                baseAddress: "http://api.pwnedpasswords.com/",
+                allowInsecureHttp: true));
+
+        Assert.Equal(PasswordScreeningStatus.Breached, result.Status);
+        Assert.Equal(
+            $"http://api.pwnedpasswords.com/range/{Sha1Prefix}",
+            handler.RequestUri!.AbsoluteUri);
+    }
+
+    [Fact]
     public async Task ScreenAsync_PropagatesCallerCancellation()
     {
         using var cts = new CancellationTokenSource();
@@ -240,7 +269,7 @@ public sealed class HibpPasswordScreeningServiceTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ScreenAsync_RecordsMetrics_WhenEnabled(bool configureLogger)
+    public async Task ScreenAsync_RecordsMetrics_RegardlessOfLoggerConfiguration(bool configureLogger)
     {
         using var capture = new MetricsCapture();
         RecordingLogger<HibpPasswordScreeningService>? logger = configureLogger
@@ -496,9 +525,11 @@ public sealed class HibpPasswordScreeningServiceTests
         bool addPadding = true,
         TimeSpan? timeout = null,
         string baseAddress = "https://api.pwnedpasswords.com/",
-        string userAgent = "BreachScreening.Tests/1.0") => new()
+        string userAgent = "BreachScreening.Tests/1.0",
+        bool allowInsecureHttp = false) => new()
         {
             BaseAddress = new Uri(baseAddress, UriKind.Absolute),
+            AllowInsecureHttp = allowInsecureHttp,
             UserAgent = userAgent,
             HashAlgorithm = hashAlgorithm,
             PrefixLength = prefixLength,
