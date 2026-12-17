@@ -3,6 +3,9 @@
     <File Path="src/Directory.Build.props" />
     <File Path="Readme.md" />
   </Folder>
+  <Folder Name="/Solution Items/.github/workflows/">
+    <File Path=".github/workflows/ci.yml" />
+  </Folder>
 
   <Folder Name="/src/">
     <Project Path="src/BreachScreening.Password/BreachScreening.Password.csproj" />
