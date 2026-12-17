@@ -62,6 +62,23 @@ public sealed class HibpRateLimitingTests
     }
 
     [Fact]
+    public void HibpOutboundRateLimiter_AcceptsMaximumReplenishmentPeriod()
+    {
+        var options = new HibpPasswordScreeningOptions
+        {
+            BaseAddress = new Uri("https://api.pwnedpasswords.com/"),
+            RateLimiting = new HibpRateLimitingOptions
+            {
+                Enabled = true,
+                ReplenishmentPeriod = HibpPasswordScreeningOptionsValidator.MaxTimerDelay
+            }
+        };
+        using var limiter = new HibpOutboundRateLimiter(options);
+
+        Assert.True(limiter.Enabled);
+    }
+
+    [Fact]
     public async Task AcquireAsync_ReturnsNull_WhenRateLimitingIsDisabled()
     {
         var options = new HibpPasswordScreeningOptions

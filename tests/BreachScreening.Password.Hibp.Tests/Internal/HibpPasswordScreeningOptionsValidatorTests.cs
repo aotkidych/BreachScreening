@@ -77,6 +77,21 @@ public sealed class HibpPasswordScreeningOptionsValidatorTests
     }
 
     [Theory]
+    [InlineData("MyApp/1.0\r\nInjected: header")]
+    [InlineData("MyApp\0/1.0")]
+    [InlineData("MyApp\t/1.0")]
+    public void Validate_ThrowsArgumentException_WhenUserAgentContainsControlCharacters(string userAgent)
+    {
+        var options = CreateValidOptions();
+        options.UserAgent = userAgent;
+
+        var exception = Assert.Throws<ArgumentException>(
+            () => HibpPasswordScreeningOptionsValidator.Validate(options));
+
+        Assert.Contains("control characters", exception.Message);
+    }
+
+    [Theory]
     [InlineData(0)]
     [InlineData(-1)]
     public void Validate_ThrowsArgumentOutOfRangeException_WhenTimeoutIsNotPositive(int seconds)
@@ -86,6 +101,25 @@ public sealed class HibpPasswordScreeningOptionsValidatorTests
 
         Assert.Throws<ArgumentOutOfRangeException>(
             () => HibpPasswordScreeningOptionsValidator.Validate(options));
+    }
+
+    [Fact]
+    public void Validate_ThrowsArgumentOutOfRangeException_WhenTimeoutExceedsMaximum()
+    {
+        var options = CreateValidOptions();
+        options.Timeout = HibpPasswordScreeningOptionsValidator.MaxTimerDelay + TimeSpan.FromMilliseconds(1);
+
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => HibpPasswordScreeningOptionsValidator.Validate(options));
+    }
+
+    [Fact]
+    public void Validate_AcceptsMaximumTimeout()
+    {
+        var options = CreateValidOptions();
+        options.Timeout = HibpPasswordScreeningOptionsValidator.MaxTimerDelay;
+
+        HibpPasswordScreeningOptionsValidator.Validate(options);
     }
 
     [Fact]
@@ -198,6 +232,27 @@ public sealed class HibpPasswordScreeningOptionsValidatorTests
 
         Assert.Throws<ArgumentOutOfRangeException>(
             () => HibpPasswordScreeningOptionsValidator.Validate(options));
+    }
+
+    [Fact]
+    public void Validate_ThrowsArgumentOutOfRangeException_WhenRateLimitReplenishmentPeriodExceedsMaximum()
+    {
+        var options = CreateValidOptions();
+        options.RateLimiting.ReplenishmentPeriod =
+            HibpPasswordScreeningOptionsValidator.MaxTimerDelay + TimeSpan.FromMilliseconds(1);
+
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => HibpPasswordScreeningOptionsValidator.Validate(options));
+    }
+
+    [Fact]
+    public void Validate_AcceptsMaximumRateLimitReplenishmentPeriod()
+    {
+        var options = CreateValidOptions();
+        options.RateLimiting.ReplenishmentPeriod =
+            HibpPasswordScreeningOptionsValidator.MaxTimerDelay;
+
+        HibpPasswordScreeningOptionsValidator.Validate(options);
     }
 
     [Fact]

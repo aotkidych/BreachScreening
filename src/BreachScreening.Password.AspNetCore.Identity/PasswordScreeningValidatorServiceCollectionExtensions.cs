@@ -2,6 +2,7 @@ using BreachScreening.Password.AspNetCore.Identity.Internal;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 
 namespace BreachScreening.Password.AspNetCore.Identity;
 
@@ -13,9 +14,7 @@ public static class PasswordScreeningValidatorServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        services.TryAddEnumerable(
-            ServiceDescriptor.Scoped<IPasswordValidator<TUser>, PasswordScreeningValidator<TUser>>());
-
+        AddPasswordScreeningValidatorCore<TUser>(services);
         return services;
     }
 
@@ -28,10 +27,22 @@ public static class PasswordScreeningValidatorServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(configureOptions);
 
         services.Configure(configureOptions);
+        AddPasswordScreeningValidatorCore<TUser>(services);
+        return services;
+    }
+
+    private static void AddPasswordScreeningValidatorCore<TUser>(IServiceCollection services)
+        where TUser : class
+    {
+        services.AddOptions<PasswordScreeningValidatorOptions>()
+            .ValidateOnStart();
+
+        services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<
+                IValidateOptions<PasswordScreeningValidatorOptions>,
+                PasswordScreeningValidatorOptionsValidator>());
 
         services.TryAddEnumerable(
             ServiceDescriptor.Scoped<IPasswordValidator<TUser>, PasswordScreeningValidator<TUser>>());
-
-        return services;
     }
 }

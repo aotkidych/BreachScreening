@@ -23,6 +23,7 @@ internal sealed class PasswordScreeningValidator<TUser> : IPasswordValidator<TUs
         ArgumentNullException.ThrowIfNull(screeningService);
         _screeningService = screeningService;
         _options = options?.Value ?? new PasswordScreeningValidatorOptions();
+        PasswordScreeningValidatorOptionsValidator.Validate(_options);
         _logger = logger ?? NullLogger<PasswordScreeningValidator<TUser>>.Instance;
         _userState = userState;
 

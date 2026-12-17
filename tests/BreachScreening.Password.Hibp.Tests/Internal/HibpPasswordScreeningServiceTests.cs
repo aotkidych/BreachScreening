@@ -216,6 +216,17 @@ public sealed class HibpPasswordScreeningServiceTests
     }
 
     [Fact]
+    public async Task ScreenAsync_AcceptsMaximumTimeout()
+    {
+        var (result, _) = await ScreenAsync(
+            respond: (_, _) => Task.FromResult(Ok($"{Sha1Suffix}:1")),
+            options: CreateOptions(
+                timeout: HibpPasswordScreeningOptionsValidator.MaxTimerDelay));
+
+        Assert.Equal(PasswordScreeningStatus.Breached, result.Status);
+    }
+
+    [Fact]
     public async Task ScreenAsync_ThrowsArgumentNullException_WhenContextIsNull()
     {
         using var httpClient = new HttpClient(new RecordingHandler(

@@ -154,6 +154,24 @@ public sealed class PasswordScreeningValidatorTests
         Assert.Empty(logger.Entries);
     }
 
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(3)]
+    [InlineData(999)]
+    public void Constructor_ThrowsArgumentOutOfRangeException_WhenNotVerifiedBehaviorIsUndefined(int behavior)
+    {
+        var service = new StubPasswordScreeningService(PasswordScreeningResult.NotBreached);
+        var options = Options.Create(new PasswordScreeningValidatorOptions
+        {
+            NotVerifiedBehavior = (PasswordScreeningNotVerifiedBehavior)behavior
+        });
+
+        var exception = Assert.Throws<ArgumentOutOfRangeException>(
+            () => new PasswordScreeningValidator<TestUser>(service, options));
+
+        Assert.Equal("NotVerifiedBehavior", exception.ParamName);
+    }
+
     [Fact]
     public void Constructor_ThrowsInvalidOperationException_WhenRequireChangeIsConfiguredWithoutUserState()
     {

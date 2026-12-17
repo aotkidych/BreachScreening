@@ -6,6 +6,9 @@ namespace BreachScreening.Password.Hibp.Internal;
 internal sealed class HibpPasswordScreeningOptionsValidator
     : IValidateOptions<HibpPasswordScreeningOptions>
 {
+    internal static readonly TimeSpan MaxTimerDelay =
+        TimeSpan.FromMilliseconds(uint.MaxValue - 1);
+
     public ValidateOptionsResult Validate(string? name, HibpPasswordScreeningOptions options)
     {
         if (options is null)
@@ -44,11 +47,19 @@ internal sealed class HibpPasswordScreeningOptionsValidator
             throw new ArgumentException("UserAgent must be provided.", nameof(options));
         }
 
-        if (options.Timeout <= TimeSpan.Zero && options.Timeout != Timeout.InfiniteTimeSpan)
+        if (options.UserAgent.Any(char.IsControl))
+        {
+            throw new ArgumentException(
+                "UserAgent must not contain control characters.",
+                nameof(options));
+        }
+
+        if (options.Timeout != Timeout.InfiniteTimeSpan
+            && (options.Timeout <= TimeSpan.Zero || options.Timeout > MaxTimerDelay))
         {
             throw new ArgumentOutOfRangeException(
                 nameof(options),
-                "Timeout must be positive or Timeout.InfiniteTimeSpan.");
+                "Timeout must be positive and within the supported timer range, or Timeout.InfiniteTimeSpan.");
         }
 
         if (!Enum.IsDefined(options.HashAlgorithm))
@@ -100,11 +111,12 @@ internal sealed class HibpPasswordScreeningOptionsValidator
                 "RateLimiting.TokensPerPeriod must be positive.");
         }
 
-        if (rateLimiting.ReplenishmentPeriod <= TimeSpan.Zero)
+        if (rateLimiting.ReplenishmentPeriod <= TimeSpan.Zero
+            || rateLimiting.ReplenishmentPeriod > MaxTimerDelay)
         {
             throw new ArgumentOutOfRangeException(
                 nameof(HibpPasswordScreeningOptions.RateLimiting),
-                "RateLimiting.ReplenishmentPeriod must be positive.");
+                "RateLimiting.ReplenishmentPeriod must be positive and within the supported timer range.");
         }
 
         if (rateLimiting.QueueLimit < 0)

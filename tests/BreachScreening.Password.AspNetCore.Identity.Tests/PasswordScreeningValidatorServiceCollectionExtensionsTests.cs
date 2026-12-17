@@ -2,6 +2,7 @@ using BreachScreening.Password;
 using BreachScreening.Password.AspNetCore.Identity.Internal;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace BreachScreening.Password.AspNetCore.Identity.Tests;
 
@@ -126,6 +127,50 @@ public sealed class PasswordScreeningValidatorServiceCollectionExtensionsTests
 
         Assert.True(result.Succeeded);
         Assert.True(user.MustChangePassword);
+    }
+
+    [Fact]
+    public void AddPasswordScreeningValidator_RegistersOptionsValidator()
+    {
+        var services = new ServiceCollection();
+        services.AddPasswordScreeningValidator<TestUser>();
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+
+        Assert.Contains(
+            provider.GetServices<IValidateOptions<PasswordScreeningValidatorOptions>>(),
+            validator => validator is PasswordScreeningValidatorOptionsValidator);
+    }
+
+    [Fact]
+    public async Task AddPasswordScreeningValidator_InvalidBehaviorFailsStartupValidation()
+    {
+        var services = new ServiceCollection();
+        services.AddPasswordScreeningValidator<TestUser>(options =>
+            options.NotVerifiedBehavior = (PasswordScreeningNotVerifiedBehavior)999);
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        var startupValidator = provider.GetRequiredService<IAsyncStartupValidator>();
+
+        var exception = await Assert.ThrowsAsync<OptionsValidationException>(
+            async () => await startupValidator.ValidateAsync(CancellationToken.None));
+        Assert.Contains("NotVerifiedBehavior", exception.Message);
+    }
+
+    [Fact]
+    public async Task AddPasswordScreeningValidator_InvalidSeparatelyConfiguredBehaviorFailsStartupValidation()
+    {
+        var services = new ServiceCollection();
+        services.AddPasswordScreeningValidator<TestUser>();
+        services.Configure<PasswordScreeningValidatorOptions>(options =>
+            options.NotVerifiedBehavior = (PasswordScreeningNotVerifiedBehavior)(-1));
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        var startupValidator = provider.GetRequiredService<IAsyncStartupValidator>();
+
+        var exception = await Assert.ThrowsAsync<OptionsValidationException>(
+            async () => await startupValidator.ValidateAsync(CancellationToken.None));
+        Assert.Contains("NotVerifiedBehavior", exception.Message);
     }
 
     [Fact]
