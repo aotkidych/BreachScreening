@@ -143,33 +143,33 @@ public sealed class PasswordScreeningValidatorServiceCollectionExtensionsTests
     }
 
     [Fact]
-    public async Task AddPasswordScreeningValidator_InvalidBehaviorFailsStartupValidation()
+    public void AddPasswordScreeningValidator_InvalidBehaviorFailsStartupValidation()
     {
         var services = new ServiceCollection();
         services.AddPasswordScreeningValidator<TestUser>(options =>
             options.NotVerifiedBehavior = (PasswordScreeningNotVerifiedBehavior)999);
 
-        await using ServiceProvider provider = services.BuildServiceProvider();
-        var startupValidator = provider.GetRequiredService<IAsyncStartupValidator>();
+        using ServiceProvider provider = services.BuildServiceProvider();
+        var startupValidator = provider.GetRequiredService<IStartupValidator>();
 
-        var exception = await Assert.ThrowsAsync<OptionsValidationException>(
-            async () => await startupValidator.ValidateAsync(CancellationToken.None));
+        var exception = Assert.Throws<OptionsValidationException>(
+            () => startupValidator.Validate());
         Assert.Contains("NotVerifiedBehavior", exception.Message);
     }
 
     [Fact]
-    public async Task AddPasswordScreeningValidator_InvalidSeparatelyConfiguredBehaviorFailsStartupValidation()
+    public void AddPasswordScreeningValidator_InvalidSeparatelyConfiguredBehaviorFailsStartupValidation()
     {
         var services = new ServiceCollection();
         services.AddPasswordScreeningValidator<TestUser>();
         services.Configure<PasswordScreeningValidatorOptions>(options =>
             options.NotVerifiedBehavior = (PasswordScreeningNotVerifiedBehavior)(-1));
 
-        await using ServiceProvider provider = services.BuildServiceProvider();
-        var startupValidator = provider.GetRequiredService<IAsyncStartupValidator>();
+        using ServiceProvider provider = services.BuildServiceProvider();
+        var startupValidator = provider.GetRequiredService<IStartupValidator>();
 
-        var exception = await Assert.ThrowsAsync<OptionsValidationException>(
-            async () => await startupValidator.ValidateAsync(CancellationToken.None));
+        var exception = Assert.Throws<OptionsValidationException>(
+            () => startupValidator.Validate());
         Assert.Contains("NotVerifiedBehavior", exception.Message);
     }
 

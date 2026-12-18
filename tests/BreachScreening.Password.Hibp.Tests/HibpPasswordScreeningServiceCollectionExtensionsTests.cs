@@ -157,7 +157,7 @@ public sealed class HibpPasswordScreeningServiceCollectionExtensionsTests
     }
 
     [Fact]
-    public async Task AddHibpPasswordScreening_ValidatesOptionsOnStart_WhenOptionsAreValid()
+    public void AddHibpPasswordScreening_ValidatesOptionsOnStart_WhenOptionsAreValid()
     {
         var services = new ServiceCollection();
         services.AddHibpPasswordScreening(options =>
@@ -167,13 +167,13 @@ public sealed class HibpPasswordScreeningServiceCollectionExtensionsTests
         });
 
         using ServiceProvider provider = services.BuildServiceProvider();
-        var startupValidator = provider.GetRequiredService<IAsyncStartupValidator>();
+        var startupValidator = provider.GetRequiredService<IStartupValidator>();
 
-        await startupValidator.ValidateAsync(CancellationToken.None);
+        startupValidator.Validate();
     }
 
     [Fact]
-    public async Task AddHibpPasswordScreening_ValidatesOptionsOnStart_WhenOptionsAreInvalid()
+    public void AddHibpPasswordScreening_ValidatesOptionsOnStart_WhenOptionsAreInvalid()
     {
         var services = new ServiceCollection();
         services.AddHibpPasswordScreening(options =>
@@ -183,15 +183,15 @@ public sealed class HibpPasswordScreeningServiceCollectionExtensionsTests
         });
 
         using ServiceProvider provider = services.BuildServiceProvider();
-        var startupValidator = provider.GetRequiredService<IAsyncStartupValidator>();
+        var startupValidator = provider.GetRequiredService<IStartupValidator>();
 
-        var exception = await Assert.ThrowsAsync<OptionsValidationException>(
-            async () => await startupValidator.ValidateAsync(CancellationToken.None));
+        var exception = Assert.Throws<OptionsValidationException>(
+            () => startupValidator.Validate());
         Assert.Contains("UserAgent", exception.Message);
     }
 
     [Fact]
-    public async Task AddHibpPasswordScreening_ValidatesOptionsOnStart_WhenBaseAddressIsInsecureHttp()
+    public void AddHibpPasswordScreening_ValidatesOptionsOnStart_WhenBaseAddressIsInsecureHttp()
     {
         var services = new ServiceCollection();
         services.AddHibpPasswordScreening(options =>
@@ -200,15 +200,15 @@ public sealed class HibpPasswordScreeningServiceCollectionExtensionsTests
         });
 
         using ServiceProvider provider = services.BuildServiceProvider();
-        var startupValidator = provider.GetRequiredService<IAsyncStartupValidator>();
+        var startupValidator = provider.GetRequiredService<IStartupValidator>();
 
-        var exception = await Assert.ThrowsAsync<OptionsValidationException>(
-            async () => await startupValidator.ValidateAsync(CancellationToken.None));
+        var exception = Assert.Throws<OptionsValidationException>(
+            () => startupValidator.Validate());
         Assert.Contains("AllowInsecureHttp", exception.Message);
     }
 
     [Fact]
-    public async Task AddHibpPasswordScreening_UsesDefaultUserAgent_WhenNotConfigured()
+    public void AddHibpPasswordScreening_UsesDefaultUserAgent_WhenNotConfigured()
     {
         var services = new ServiceCollection();
         services.AddHibpPasswordScreening(options =>
@@ -221,8 +221,8 @@ public sealed class HibpPasswordScreeningServiceCollectionExtensionsTests
 
         Assert.StartsWith("BreachScreening.Password.Hibp/", configured.UserAgent);
 
-        var startupValidator = provider.GetRequiredService<IAsyncStartupValidator>();
-        await startupValidator.ValidateAsync(CancellationToken.None);
+        var startupValidator = provider.GetRequiredService<IStartupValidator>();
+        startupValidator.Validate();
     }
 
     [Fact]

@@ -285,7 +285,7 @@ Filter by the `fusioncache.cache.name` tag (`BreachScreening.Password.Hibp.Range
 
 ## Building and testing locally
 
-Requires the .NET 11 SDK. From the repository root:
+Requires the .NET 10 SDK. From the repository root:
 
 ```powershell
 dotnet restore BreachScreening.slnx

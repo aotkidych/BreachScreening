@@ -214,7 +214,7 @@ public sealed class HibpRangeCacheConfigurationTests
         "Hibp:RangeCache:FailSafeMaxDuration",
         "00:00:00",
         "FailSafeMaxDuration must be greater than or equal to Duration and no longer than 365 days.")]
-    public async Task AddHibpRangeCache_InvalidConfigurationFailsStartupValidation(
+    public void AddHibpRangeCache_InvalidConfigurationFailsStartupValidation(
         string key,
         string value,
         string expectedMessage)
@@ -222,18 +222,18 @@ public sealed class HibpRangeCacheConfigurationTests
         var services = new ServiceCollection();
         AddHibpRangeCache(services, (key, value));
 
-        await using ServiceProvider provider = services.BuildServiceProvider();
-        var startupValidator = provider.GetRequiredService<IAsyncStartupValidator>();
+        using ServiceProvider provider = services.BuildServiceProvider();
+        var startupValidator = provider.GetRequiredService<IStartupValidator>();
 
-        var exception = await Assert.ThrowsAsync<OptionsValidationException>(
-            async () => await startupValidator.ValidateAsync(CancellationToken.None));
+        var exception = Assert.Throws<OptionsValidationException>(
+            () => startupValidator.Validate());
         Assert.Contains(expectedMessage, exception.Message);
     }
 
     [Theory]
     [InlineData("Hibp:RangeCache:MaxEntries", "not-a-number", "MaxEntries")]
     [InlineData("Hibp:RangeCache:Duration", "not-a-timespan", "Duration")]
-    public async Task AddHibpRangeCache_InvalidConfigurationFormatFailsOptionsResolution(
+    public void AddHibpRangeCache_InvalidConfigurationFormatFailsOptionsResolution(
         string key,
         string value,
         string expectedPropertyName)
@@ -241,11 +241,11 @@ public sealed class HibpRangeCacheConfigurationTests
         var services = new ServiceCollection();
         AddHibpRangeCache(services, (key, value));
 
-        await using ServiceProvider provider = services.BuildServiceProvider();
-        var startupValidator = provider.GetRequiredService<IAsyncStartupValidator>();
+        using ServiceProvider provider = services.BuildServiceProvider();
+        var startupValidator = provider.GetRequiredService<IStartupValidator>();
 
-        Exception exception = await Assert.ThrowsAnyAsync<Exception>(
-            async () => await startupValidator.ValidateAsync(CancellationToken.None));
+        Exception exception = Assert.ThrowsAny<Exception>(
+            () => startupValidator.Validate());
         Assert.Contains(expectedPropertyName, exception.Message);
     }
 
