@@ -51,14 +51,39 @@ internal sealed class CachingHibpRangeHandler : DelegatingHandler
                 token: cancellationToken)
             .ConfigureAwait(false);
 
-        if (cached is not null)
+        bool hasValidators = cached is not null
+            && (!string.IsNullOrEmpty(cached.ETag) || cached.LastModified is not null);
+
+        if (cached is not null && !hasValidators)
         {
-            if (!string.IsNullOrEmpty(cached.ETag))
+            // HIBP commonly returns no ETag/Last-Modified. Validator-less entries cannot be
+            // conditionally revalidated, so serve them directly while still fresh.
+            HibpRangeCacheEntry? fresh = await _cache
+                .GetOrDefaultAsync<HibpRangeCacheEntry?>(
+                    cacheKey,
+                    defaultValue: null,
+                    options: new FusionCacheEntryOptions { AllowStaleOnReadOnly = false },
+                    token: cancellationToken)
+                .ConfigureAwait(false);
+
+            if (fresh is not null)
+            {
+                _metrics?.Record(HibpRangeCacheOutcome.Hit, cached.Body.Length);
+                return new(HttpStatusCode.OK)
+                {
+                    Content = new ByteArrayContent(cached.Body)
+                };
+            }
+        }
+
+        if (hasValidators)
+        {
+            if (!string.IsNullOrEmpty(cached!.ETag))
             {
                 request.Headers.TryAddWithoutValidation(HibpHeaderNames.IfNoneMatch, cached.ETag);
             }
 
-            if (cached.LastModified is { } lastModified)
+            if (cached!.LastModified is { } lastModified)
             {
                 request.Headers.IfModifiedSince = lastModified;
             }
@@ -75,7 +100,7 @@ internal sealed class CachingHibpRangeHandler : DelegatingHandler
         {
             // HIBP is unreachable but a cached range exists for this key: serve it
             // instead of failing the screening. The entry is left untouched, so the
-            // next request still tries to revalidate.
+            // next request still tries to fetch or revalidate.
             _logger?.LogWarning(
                 ex,
                 "HIBP range request failed; serving the stale cached response.");
@@ -90,9 +115,9 @@ internal sealed class CachingHibpRangeHandler : DelegatingHandler
         if (response.StatusCode == HttpStatusCode.NotModified)
         {
             // A 304 is only expected when we sent conditional headers from a cached entry.
-            // Without a cached body we cannot synthesize a 200 response, so pass it through
-            // for the caller to handle as an unsuccessful response.
-            if (cached is null)
+            // Without a cached body or validators we cannot synthesize a 200 response, so
+            // pass it through for the caller to handle as an unsuccessful response.
+            if (cached is null || !hasValidators)
             {
                 _metrics?.Record(HibpRangeCacheOutcome.Bypass);
                 return response;
@@ -160,35 +185,22 @@ internal sealed class CachingHibpRangeHandler : DelegatingHandler
                 body = buffer.ToArray();
             }
 
-            if (responseEtag is not null || responseLastModified is not null)
-            {
-                await _cache.SetAsync(
-                    cacheKey,
-                    new HibpRangeCacheEntry
-                    {
-                        Body = body,
-                        ETag = responseEtag,
-                        LastModified = responseLastModified
-                    },
-                    options: null,
-                    tags: null,
-                    token: cancellationToken)
-                    .ConfigureAwait(false);
+            await _cache.SetAsync(
+                cacheKey,
+                new HibpRangeCacheEntry
+                {
+                    Body = body,
+                    ETag = responseEtag,
+                    LastModified = responseLastModified
+                },
+                options: null,
+                tags: null,
+                token: cancellationToken)
+                .ConfigureAwait(false);
 
-                _metrics?.Record(cached is null
-                    ? HibpRangeCacheOutcome.Miss
-                    : HibpRangeCacheOutcome.Refreshed);
-            }
-            else
-            {
-                await _cache.RemoveAsync(
-                    cacheKey,
-                    options: null,
-                    token: cancellationToken)
-                    .ConfigureAwait(false);
-
-                _metrics?.Record(HibpRangeCacheOutcome.NotCacheable);
-            }
+            _metrics?.Record(cached is null
+                ? HibpRangeCacheOutcome.Miss
+                : HibpRangeCacheOutcome.Refreshed);
 
             return new(HttpStatusCode.OK)
             {

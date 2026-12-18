@@ -6,6 +6,7 @@ namespace BreachScreening.Password.Hibp.Tests.Internal;
 internal sealed class MetricsCapture : IDisposable
 {
     private readonly MeterListener _listener = new();
+    private readonly object _gate = new();
 
     public List<(string MeterName, string Name, string? Unit)> PublishedInstruments { get; } = [];
 
@@ -19,16 +20,32 @@ internal sealed class MetricsCapture : IDisposable
         {
             if (instrument.Meter.Name == HibpPasswordScreeningDiagnostics.MeterName)
             {
-                PublishedInstruments.Add((instrument.Meter.Name, instrument.Name, instrument.Unit));
+                lock (_gate)
+                {
+                    PublishedInstruments.Add((instrument.Meter.Name, instrument.Name, instrument.Unit));
+                }
+
                 listener.EnableMeasurementEvents(instrument);
             }
         };
 
         _listener.SetMeasurementEventCallback<long>((instrument, value, tags, _) =>
-            LongMeasurements.Add((instrument.Name, value, ToDictionary(tags))));
+        {
+            IReadOnlyDictionary<string, object?> tagDictionary = ToDictionary(tags);
+            lock (_gate)
+            {
+                LongMeasurements.Add((instrument.Name, value, tagDictionary));
+            }
+        });
 
         _listener.SetMeasurementEventCallback<double>((instrument, value, tags, _) =>
-            DoubleMeasurements.Add((instrument.Name, value, ToDictionary(tags))));
+        {
+            IReadOnlyDictionary<string, object?> tagDictionary = ToDictionary(tags);
+            lock (_gate)
+            {
+                DoubleMeasurements.Add((instrument.Name, value, tagDictionary));
+            }
+        });
 
         _listener.Start();
     }

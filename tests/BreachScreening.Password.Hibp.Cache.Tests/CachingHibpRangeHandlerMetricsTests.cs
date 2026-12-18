@@ -66,23 +66,30 @@ public sealed class CachingHibpRangeHandlerMetricsTests
     }
 
     [Fact]
-    public async Task SendAsync_RecordsNotCacheable_WhenSuccessfulResponseHasNoValidators()
+    public async Task SendAsync_RecordsMissThenHit_WhenSuccessfulResponseHasNoValidators()
     {
         using var capture = new MetricsCapture();
         using var metrics = new HibpRangeCacheMetrics();
         await using ServiceProvider provider = CreateProvider();
         var inner = new StubHttpMessageHandler((_, _) => Ok("Alpha:1"));
         using var client = CreateClient(provider, inner, metrics);
+        var uri = new Uri("https://example.com/range/ABCDE");
 
-        await SendAsync(client, new Uri("https://example.com/range/ABCDE"));
+        await SendAsync(client, uri);
+        await SendAsync(client, uri);
 
-        var request = Assert.Single(
-            capture.LongMeasurements,
-            m => m.Name == "hibp_range_cache.requests");
-        Assert.Equal("not_cacheable", request.Tags["outcome"]);
-        Assert.DoesNotContain(
+        var requests = capture.LongMeasurements
+            .Where(m => m.Name == "hibp_range_cache.requests")
+            .ToList();
+        Assert.Equal(2, requests.Count);
+        Assert.Equal("miss", requests[0].Tags["outcome"]);
+        Assert.Equal("hit", requests[1].Tags["outcome"]);
+        Assert.Equal(1, inner.CallCount);
+
+        var bytesSaved = Assert.Single(
             capture.LongMeasurements,
             m => m.Name == "hibp_range_cache.bytes_saved");
+        Assert.Equal(Encoding.UTF8.GetByteCount("Alpha:1"), bytesSaved.Value);
     }
 
     [Fact]

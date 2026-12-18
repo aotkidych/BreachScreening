@@ -45,8 +45,8 @@ public sealed class HibpRangeCacheMetricsTests
 
     [Theory]
     [InlineData("Miss", "miss")]
+    [InlineData("Hit", "hit")]
     [InlineData("Refreshed", "refreshed")]
-    [InlineData("NotCacheable", "not_cacheable")]
     [InlineData("Stale", "stale")]
     [InlineData("Bypass", "bypass")]
     public void Record_NonRevalidatedOutcome_RecordsOutcomeWithoutBytesSaved(

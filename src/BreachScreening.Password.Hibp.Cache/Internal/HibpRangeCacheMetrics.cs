@@ -46,9 +46,9 @@ internal sealed class HibpRangeCacheMetrics : IDisposable
     private static string GetOutcomeTag(HibpRangeCacheOutcome outcome) => outcome switch
     {
         HibpRangeCacheOutcome.Miss => "miss",
+        HibpRangeCacheOutcome.Hit => "hit",
         HibpRangeCacheOutcome.Revalidated => "revalidated",
         HibpRangeCacheOutcome.Refreshed => "refreshed",
-        HibpRangeCacheOutcome.NotCacheable => "not_cacheable",
         HibpRangeCacheOutcome.Stale => "stale",
         _ => "bypass"
     };

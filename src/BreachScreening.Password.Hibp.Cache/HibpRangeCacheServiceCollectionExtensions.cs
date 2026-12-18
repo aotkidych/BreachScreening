@@ -2,6 +2,7 @@ using BreachScreening.Password.Hibp.Cache.Internal;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Http;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using ZiggyCreatures.Caching.Fusion;
@@ -56,6 +57,10 @@ public static class HibpRangeCacheServiceCollectionExtensions
                 provider.GetService<IOptions<HibpRangeCacheOptions>>(),
                 provider.GetService<HibpRangeCacheMetrics>(),
                 provider.GetService<ILogger<CachingHibpRangeHandler>>()));
+        services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<
+                IHttpMessageHandlerBuilderFilter,
+                CachingHibpRangeHandlerOrderingFilter>());
         services
             .AddHttpClient(HibpPasswordScreeningServiceCollectionExtensions.HttpClientName)
             .AddHttpMessageHandler<CachingHibpRangeHandler>();

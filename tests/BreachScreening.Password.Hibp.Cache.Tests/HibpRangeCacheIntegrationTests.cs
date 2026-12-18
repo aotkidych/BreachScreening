@@ -68,7 +68,7 @@ public sealed class HibpRangeCacheIntegrationTests
     }
 
     [Fact]
-    public async Task AddHibpRangeCache_RemovesEntry_WhenResponseHasNoValidators()
+    public async Task AddHibpRangeCache_CachesResponseWithoutValidatorsAndServesFreshHit()
     {
         var handler = new StubHttpMessageHandler((index, _) => index switch
         {
@@ -78,6 +78,9 @@ public sealed class HibpRangeCacheIntegrationTests
 
         await using ServiceProvider provider = CreateProvider(handler);
         var service = provider.GetRequiredService<IPasswordScreeningService>();
+        var cache = provider
+            .GetRequiredService<IFusionCacheProvider>()
+            .GetCache(HibpRangeCacheOptions.CacheName);
 
         PasswordScreeningResult first = await service.ScreenAsync(new PasswordScreeningContext(Password));
         PasswordScreeningResult second = await service.ScreenAsync(new PasswordScreeningContext(Password));
@@ -86,10 +89,17 @@ public sealed class HibpRangeCacheIntegrationTests
         Assert.Equal(PasswordScreeningStatus.Breached, first.Status);
         Assert.Equal(PasswordScreeningStatus.NotBreached, second.Status);
         Assert.Equal(PasswordScreeningStatus.NotBreached, third.Status);
+        Assert.Equal(2, handler.CallCount);
         Assert.Null(handler.IfNoneMatches[0]);
         Assert.Equal("\"etag-v1\"", handler.IfNoneMatches[1]);
-        Assert.Null(handler.IfNoneMatches[2]);
-        Assert.Null(handler.IfModifiedSinces[2]);
+        Assert.Null(handler.IfModifiedSinces[1]);
+        HibpRangeCacheEntry? entry = await cache.GetOrDefaultAsync<HibpRangeCacheEntry?>(
+            $"{HibpRangeCacheOptions.DefaultKeyPrefix}https://api.pwnedpasswords.com/range/{Sha1Prefix}|true",
+            defaultValue: null);
+        Assert.NotNull(entry);
+        Assert.Null(entry.ETag);
+        Assert.Null(entry.LastModified);
+        Assert.Equal(Encoding.UTF8.GetBytes($"{Sha1Suffix}:0"), entry.Body);
     }
 
     [Fact]

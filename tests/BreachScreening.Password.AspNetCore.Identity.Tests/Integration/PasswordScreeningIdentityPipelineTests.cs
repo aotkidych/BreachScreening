@@ -133,6 +133,83 @@ public sealed class PasswordScreeningIdentityPipelineTests
     }
 
     [Fact]
+    public async Task ChangePasswordAsync_ReturnsPasswordBreached_WhenNewPasswordIsBreached()
+    {
+        var handler = new StubHttpMessageHandler((index, _) => index == 0
+            ? Ok($"{OtherSuffix}:1")
+            : Ok($"{BreachedSuffix}:3"));
+        await using ServiceProvider provider = CreateProvider(handler);
+        using var scope = provider.CreateScope();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<TestUser>>();
+        var user = new TestUser { UserName = "alice" };
+        IdentityResult createResult = await userManager.CreateAsync(user, "old-password");
+        Assert.True(createResult.Succeeded);
+
+        IdentityResult result = await userManager.ChangePasswordAsync(
+            user,
+            "old-password",
+            Password);
+
+        Assert.False(result.Succeeded);
+        Assert.Contains(result.Errors, error => error.Code == "PasswordBreached");
+        Assert.Equal(2, handler.CallCount);
+        Assert.True(await userManager.CheckPasswordAsync(user, "old-password"));
+        Assert.False(await userManager.CheckPasswordAsync(user, Password));
+    }
+
+    [Fact]
+    public async Task ResetPasswordAsync_ReturnsPasswordBreached_WhenNewPasswordIsBreached()
+    {
+        var handler = new StubHttpMessageHandler((index, _) => index == 0
+            ? Ok($"{OtherSuffix}:1")
+            : Ok($"{BreachedSuffix}:3"));
+        await using ServiceProvider provider = CreateProvider(
+            handler,
+            registerTokenProviders: true);
+        using var scope = provider.CreateScope();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<TestUser>>();
+        var user = new TestUser { UserName = "alice" };
+        IdentityResult createResult = await userManager.CreateAsync(user, "old-password");
+        Assert.True(createResult.Succeeded);
+        string token = await userManager.GeneratePasswordResetTokenAsync(user);
+
+        IdentityResult result = await userManager.ResetPasswordAsync(user, token, Password);
+
+        Assert.False(result.Succeeded);
+        Assert.Contains(result.Errors, error => error.Code == "PasswordBreached");
+        Assert.Equal(2, handler.CallCount);
+        Assert.True(await userManager.CheckPasswordAsync(user, "old-password"));
+        Assert.False(await userManager.CheckPasswordAsync(user, Password));
+    }
+
+    [Fact]
+    public async Task ResetPasswordAsync_SucceedsScreensAndClearsChangeRequired_WhenNewPasswordIsNotBreached()
+    {
+        var handler = new StubHttpMessageHandler((_, _) => Ok($"{OtherSuffix}:1"));
+        await using ServiceProvider provider = CreateProvider(
+            handler,
+            configureValidator: options =>
+                options.NotVerifiedBehavior = PasswordScreeningNotVerifiedBehavior.AllowAndRequireChange,
+            registerUserState: true,
+            registerTokenProviders: true);
+        using var scope = provider.CreateScope();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<TestUser>>();
+        var user = new TestUser { UserName = "alice", MustChangePassword = true };
+        IdentityResult createResult = await userManager.CreateAsync(user, "old-password");
+        Assert.True(createResult.Succeeded);
+        user.MustChangePassword = true;
+        string token = await userManager.GeneratePasswordResetTokenAsync(user);
+
+        IdentityResult result = await userManager.ResetPasswordAsync(user, token, "new-password");
+
+        Assert.True(result.Succeeded);
+        Assert.False(user.MustChangePassword);
+        Assert.Equal(2, handler.CallCount);
+        Assert.False(await userManager.CheckPasswordAsync(user, "old-password"));
+        Assert.True(await userManager.CheckPasswordAsync(user, "new-password"));
+    }
+
+    [Fact]
     public async Task CreateAsync_ReusesRevalidatedCachedRange_WhenServerReturnsNotModified()
     {
         var handler = new StubHttpMessageHandler((index, _) => index == 0
@@ -163,12 +240,19 @@ public sealed class PasswordScreeningIdentityPipelineTests
     private static ServiceProvider CreateProvider(
         HttpMessageHandler handler,
         Action<PasswordScreeningValidatorOptions>? configureValidator = null,
-        bool registerUserState = false)
+        bool registerUserState = false,
+        bool registerTokenProviders = false)
     {
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton<IUserStore<TestUser>, InMemoryUserStore>();
-        services.AddIdentityCore<TestUser>();
+        IdentityBuilder identityBuilder = services.AddIdentityCore<TestUser>();
+        if (registerTokenProviders)
+        {
+            services.AddDataProtection();
+            identityBuilder.AddDefaultTokenProviders();
+        }
+
         services.Configure<IdentityOptions>(options =>
         {
             options.Password.RequiredLength = 1;

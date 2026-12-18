@@ -17,7 +17,7 @@ public sealed class CacheResilienceIntegrationTests
     private const string Sha1Suffix = "1E4C9B93F3F0682250B6CF8331B7EE68FD8";
 
     [Fact]
-    public async Task RetryHandler_RetriesThroughCacheHandler_AndRecordsOutcomePerAttempt()
+    public async Task RetryHandler_RetriesOutboundRequest_AndCacheRecordsFinalOutcomePerScreening()
     {
         using var capture = new MetricsCapture();
         var handler = new StubHttpMessageHandler((index, _) => index switch
@@ -43,7 +43,7 @@ public sealed class CacheResilienceIntegrationTests
         Assert.Null(handler.IfNoneMatches[0]);
         Assert.Null(handler.IfNoneMatches[1]);
         Assert.Equal("\"etag-v1\"", handler.IfNoneMatches[2]);
-        Assert.Equal(["bypass", "miss", "revalidated"], GetCacheOutcomes(capture));
+        Assert.Equal(["miss", "revalidated"], GetCacheOutcomes(capture));
 
         HibpRangeCacheEntry? entry = await cache.GetOrDefaultAsync<HibpRangeCacheEntry?>(
             CacheKey,
@@ -53,11 +53,9 @@ public sealed class CacheResilienceIntegrationTests
     }
 
     [Theory]
-    [InlineData(false, new[] { "miss" })]
-    [InlineData(true, new[] { "miss", "bypass" })]
-    public async Task RegistrationOrder_ChangesWhetherCacheSeesRateLimitedResponse(
-        bool cacheFirst,
-        string[] expectedOutcomes)
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CacheHandlerAlwaysRunsBeforeRateLimiter(bool cacheFirst)
     {
         using var capture = new MetricsCapture();
         var handler = new StubHttpMessageHandler((_, _) => OkWithValidators($"{Sha1Suffix}:3", "\"etag-v1\""));
@@ -73,7 +71,30 @@ public sealed class CacheResilienceIntegrationTests
         Assert.Equal(PasswordScreeningStatus.NotVerified, second.Status);
         Assert.Equal(PasswordScreeningFailureReasons.RateLimited, second.FailureReason);
         Assert.Equal(1, handler.CallCount);
-        Assert.Equal(expectedOutcomes, GetCacheOutcomes(capture));
+        Assert.Equal(["miss", "bypass"], GetCacheOutcomes(capture));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FreshCacheHit_DoesNotConsumeRateLimitToken(bool cacheFirst)
+    {
+        var handler = new StubHttpMessageHandler((_, _) => Ok($"{Sha1Suffix}:3"));
+        await using ServiceProvider provider = CreateProvider(handler, cacheFirst, singleToken: true);
+        var service = provider.GetRequiredService<IPasswordScreeningService>();
+
+        PasswordScreeningResult first = await service.ScreenAsync(
+            new PasswordScreeningContext(Password));
+        PasswordScreeningResult second = await service.ScreenAsync(
+            new PasswordScreeningContext(Password));
+        PasswordScreeningResult third = await service.ScreenAsync(
+            new PasswordScreeningContext(Password));
+
+        Assert.Equal(PasswordScreeningStatus.Breached, first.Status);
+        Assert.Equal(PasswordScreeningStatus.Breached, second.Status);
+        Assert.Equal(PasswordScreeningStatus.Breached, third.Status);
+        Assert.Equal(1, handler.CallCount);
+        Assert.Null(handler.IfNoneMatches[0]);
     }
 
     private static string CacheKey =>

@@ -4,8 +4,8 @@ internal enum HibpRangeCacheOutcome
 {
     Bypass,
     Miss,
+    Hit,
     Revalidated,
     Refreshed,
-    NotCacheable,
     Stale
 }

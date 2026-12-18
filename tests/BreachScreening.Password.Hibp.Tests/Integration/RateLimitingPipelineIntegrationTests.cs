@@ -150,6 +150,104 @@ public sealed class RateLimitingPipelineIntegrationTests
     }
 
     [Fact]
+    public async Task ScreenAsync_ConcurrentRequests_NeverExceedTokenLimit()
+    {
+        using var capture = new MetricsCapture();
+        var handler = new StubHttpMessageHandler(async (_, cancellationToken) =>
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(50), cancellationToken);
+            return Ok($"{Sha1Suffix}:1");
+        });
+        await using ServiceProvider provider = CreateProvider(handler, options =>
+        {
+            options.RateLimiting.TokenLimit = 4;
+            options.RateLimiting.TokensPerPeriod = 1;
+            options.RateLimiting.ReplenishmentPeriod = TimeSpan.FromMinutes(1);
+            options.RateLimiting.QueueLimit = 0;
+        });
+        var service = provider.GetRequiredService<IPasswordScreeningService>();
+
+        PasswordScreeningResult[] results = await Task.WhenAll(
+            Enumerable.Range(0, 12).Select(
+                _ => service.ScreenAsync(new PasswordScreeningContext(Password))));
+
+        Assert.Equal(4, results.Count(result => result.Status == PasswordScreeningStatus.Breached));
+        Assert.Equal(8, results.Count(result =>
+            result.Status == PasswordScreeningStatus.NotVerified
+            && result.FailureReason == PasswordScreeningFailureReasons.RateLimited));
+        Assert.Equal(4, handler.CallCount);
+        Assert.Equal(
+            12,
+            capture.LongMeasurements.Count(measurement => measurement.Name == "password_screening.requests"));
+        Assert.Equal(
+            12,
+            capture.DoubleMeasurements.Count(measurement => measurement.Name == "password_screening.duration"));
+        var notVerified = capture.LongMeasurements
+            .Where(measurement => measurement.Name == "password_screening.not_verified")
+            .ToList();
+        Assert.Equal(8, notVerified.Count);
+        Assert.All(notVerified, measurement =>
+        {
+            Assert.Equal(1, measurement.Value);
+            Assert.Equal(PasswordScreeningFailureReasons.RateLimited, measurement.Tags["reason"]);
+        });
+    }
+
+    [Fact]
+    public async Task ScreenAsync_ConcurrentQueuedRequests_CancellationPropagates()
+    {
+        var firstEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int primaryCalls = 0;
+        var handler = new StubHttpMessageHandler(async (_, cancellationToken) =>
+        {
+            if (Interlocked.Increment(ref primaryCalls) == 1)
+            {
+                firstEntered.TrySetResult();
+                await releaseFirst.Task.WaitAsync(cancellationToken);
+            }
+
+            return Ok($"{Sha1Suffix}:1");
+        });
+        await using ServiceProvider provider = CreateProvider(handler, options =>
+        {
+            options.RateLimiting.TokenLimit = 1;
+            options.RateLimiting.TokensPerPeriod = 1;
+            options.RateLimiting.ReplenishmentPeriod = TimeSpan.FromMinutes(1);
+            options.RateLimiting.QueueLimit = 10;
+        });
+        var service = provider.GetRequiredService<IPasswordScreeningService>();
+
+        Task<PasswordScreeningResult> firstTask = service.ScreenAsync(
+            new PasswordScreeningContext(Password));
+        await firstEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        CancellationTokenSource[] sources = Enumerable.Range(0, 5)
+            .Select(_ => new CancellationTokenSource())
+            .ToArray();
+        Task<PasswordScreeningResult>[] queuedTasks = sources
+            .Select(source => service.ScreenAsync(new PasswordScreeningContext(Password), source.Token))
+            .ToArray();
+        await Task.Delay(TimeSpan.FromMilliseconds(100));
+        await Task.WhenAll(sources.Select(source => source.CancelAsync()));
+
+        foreach (Task<PasswordScreeningResult> task in queuedTasks)
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task);
+        }
+
+        releaseFirst.TrySetResult();
+        PasswordScreeningResult first = await firstTask;
+        Assert.Equal(PasswordScreeningStatus.Breached, first.Status);
+        Assert.Equal(1, handler.CallCount);
+
+        foreach (CancellationTokenSource source in sources)
+        {
+            source.Dispose();
+        }
+    }
+
+    [Fact]
     public async Task ScreenAsync_ReturnsTimeout_WhenProviderTimeoutExpires()
     {
         var handler = new StubHttpMessageHandler(async (_, cancellationToken) =>
