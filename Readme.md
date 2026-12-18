@@ -309,3 +309,13 @@ Live HIBP contract tests are skipped by default. To run them against the real AP
 $env:BREACH_SCREENING_RUN_LIVE_TESTS = '1'
 dotnet test tests/BreachScreening.Password.Hibp.Tests/BreachScreening.Password.Hibp.Tests.csproj --filter "Category=Live"
 ```
+
+### Benchmarks
+
+BenchmarkDotNet benchmarks live in `benchmarks/BreachScreening.Benchmarks` (separate solution; not part of PR CI). They cover password hashing, the range matcher on a ~100 KB response, cache handler hit/stale/refresh, and rate limiter throughput. Run locally with:
+
+```powershell
+dotnet run --project benchmarks\BreachScreening.Benchmarks\BreachScreening.Benchmarks.csproj --configuration Release -- --filter "*"
+```
+
+They also run on the manual/weekly `Benchmarks` workflow (`workflow_dispatch` or Sunday schedule). Parser allocation guardrails (`MaxResponseChars`/`MaxResponseBodyBytes`) are covered by a normal unit test with a fixed 16 MiB bound.
