@@ -282,3 +282,23 @@ Each completed request records exactly one `requests` outcome (`bytes_saved` onl
 - Add `FusionCacheDiagnostics.MeterNameDistributedLevel` / `FusionCacheDiagnostics.MeterNameBackplane` if you configure a distributed cache (L2) or backplane
 
 Filter by the `fusioncache.cache.name` tag (`BreachScreening.Password.Hibp.RangeCache` for the HIBP range cache) to exclude other FusionCache instances in the host. FusionCache's metrics are emitted only when its meters are subscribed; there is no separate FusionCache enable option. The `ZiggyCreatures.FusionCache.OpenTelemetry` package offers `.AddFusionCacheInstrumentation()` as an alternative to manual `AddMeter` calls.
+
+## Building and testing locally
+
+Requires the .NET 11 SDK. From the repository root:
+
+```powershell
+dotnet restore BreachScreening.slnx
+dotnet build BreachScreening.slnx --configuration Release --no-restore
+dotnet test BreachScreening.slnx --configuration Release --no-build
+```
+
+To run the full local verification pipeline (restore, Release build, tests, NuGet vulnerability scan, pack, and package consumption smoke test):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\eng\run-local-checks.ps1
+```
+
+or with PowerShell 7: `pwsh ./eng/run-local-checks.ps1`.
+
+Packed packages are written to `artifacts/packages`. The smoke check restores them from that local feed using `eng/package-smoke/BreachScreening.PackageSmoke.slnx` with an isolated `NUGET_PACKAGES` cache, then runs a minimal DI setup exercising `AddHibpPasswordScreening`, `AddHibpRangeCache`, and `AddPasswordScreeningValidator`. This script is for local/manual verification; GitHub Actions runs the equivalent steps defined in `.github/workflows/ci.yml`.
