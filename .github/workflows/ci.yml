@@ -42,3 +42,14 @@ jobs:
 
       - name: Pack
         run: dotnet pack BreachScreening.slnx --configuration Release --no-build --output artifacts/packages
+
+      - name: Smoke test packages
+        shell: bash
+        working-directory: eng/package-smoke
+        run: |
+          set -euo pipefail
+          export BreachScreeningPackageVersion="$(dotnet msbuild ../../src/BreachScreening.Password/BreachScreening.Password.csproj -getProperty:Version)"
+          export NUGET_PACKAGES="$RUNNER_TEMP/package-smoke-packages"
+          rm -rf "$NUGET_PACKAGES"
+          dotnet restore BreachScreening.PackageSmoke.slnx --configfile NuGet.config --no-cache
+          dotnet run --project BreachScreening.PackageSmoke.csproj --configuration Release --no-restore

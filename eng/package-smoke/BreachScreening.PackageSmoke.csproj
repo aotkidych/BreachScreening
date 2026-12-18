@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <IsPackable>false</IsPackable>
+    <!-- Keep the fallback in sync with VersionPrefix in src/Directory.Build.props. -->
+    <BreachScreeningPackageVersion Condition="'$(BreachScreeningPackageVersion)' == ''">1.0.0</BreachScreeningPackageVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BreachScreening.Password" Version="$(BreachScreeningPackageVersion)" />
+    <PackageReference Include="BreachScreening.Password.AspNetCore.Identity" Version="$(BreachScreeningPackageVersion)" />
+    <PackageReference Include="BreachScreening.Password.Hibp" Version="$(BreachScreeningPackageVersion)" />
+    <PackageReference Include="BreachScreening.Password.Hibp.Cache" Version="$(BreachScreeningPackageVersion)" />
+  </ItemGroup>
+
+</Project>
