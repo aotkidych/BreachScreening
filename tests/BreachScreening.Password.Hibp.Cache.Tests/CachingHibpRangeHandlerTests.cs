@@ -249,6 +249,63 @@ public sealed class CachingHibpRangeHandlerTests
     }
 
     [Fact]
+    public async Task SendAsync_AcceptsResponseBodyAtExactMaximumSize()
+    {
+        var services = new ServiceCollection();
+        services.AddHibpRangeCache();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        var cacheProvider = provider.GetRequiredService<IFusionCacheProvider>();
+        var inner = new StubHttpMessageHandler((_, _) =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(
+                    new byte[CachingHibpRangeHandler.MaxResponseBodyBytes])
+            };
+            response.Headers.ETag = new EntityTagHeaderValue("\"etag\"");
+            return response;
+        });
+        var handler = new CachingHibpRangeHandler(cacheProvider)
+        {
+            InnerHandler = inner
+        };
+        using var client = new HttpClient(handler);
+
+        using HttpResponseMessage response = await client.GetAsync(
+            new Uri("https://example.com/range/ABCDE"));
+        byte[] body = await response.Content.ReadAsByteArrayAsync();
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(CachingHibpRangeHandler.MaxResponseBodyBytes, body.Length);
+    }
+
+    [Fact]
+    public async Task SendAsync_ThrowsHttpRequestException_WhenStreamedBodyExceedsMaximumSizeWithoutContentLength()
+    {
+        var services = new ServiceCollection();
+        services.AddHibpRangeCache();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        var cacheProvider = provider.GetRequiredService<IFusionCacheProvider>();
+        var inner = new StubHttpMessageHandler((_, _) =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new UnknownLengthOversizedContent()
+            };
+            response.Headers.ETag = new EntityTagHeaderValue("\"etag\"");
+            return response;
+        });
+        var handler = new CachingHibpRangeHandler(cacheProvider)
+        {
+            InnerHandler = inner
+        };
+        using var client = new HttpClient(handler);
+
+        await Assert.ThrowsAsync<HttpRequestException>(() =>
+            SendAsync(client, new Uri("https://example.com/range/ABCDE"), addPadding: false));
+    }
+
+    [Fact]
     public async Task SendAsync_ServesCachedBody_WhenRequestThrowsHttpRequestException()
     {
         var services = new ServiceCollection();
@@ -434,6 +491,27 @@ public sealed class CachingHibpRangeHandlerTests
         };
         response.Content.Headers.LastModified = lastModified;
         return response;
+    }
+
+    private sealed class UnknownLengthOversizedContent : HttpContent
+    {
+        protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context)
+        {
+            byte[] chunk = new byte[16 * 1024];
+            int remaining = CachingHibpRangeHandler.MaxResponseBodyBytes + 1;
+            while (remaining > 0)
+            {
+                int count = Math.Min(chunk.Length, remaining);
+                await stream.WriteAsync(chunk.AsMemory(0, count));
+                remaining -= count;
+            }
+        }
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
     }
 
     private sealed class UnreadableContent : HttpContent

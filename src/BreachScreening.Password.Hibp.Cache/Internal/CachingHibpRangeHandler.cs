@@ -1,4 +1,5 @@
 using System.Net;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using ZiggyCreatures.Caching.Fusion;
 
@@ -13,16 +14,19 @@ internal sealed class CachingHibpRangeHandler : DelegatingHandler
     private readonly IFusionCache _cache;
     private readonly string _keyPrefix;
     private readonly HibpRangeCacheMetrics? _metrics;
+    private readonly ILogger<CachingHibpRangeHandler>? _logger;
 
     public CachingHibpRangeHandler(
         IFusionCacheProvider cacheProvider,
         IOptions<HibpRangeCacheOptions>? options = null,
-        HibpRangeCacheMetrics? metrics = null)
+        HibpRangeCacheMetrics? metrics = null,
+        ILogger<CachingHibpRangeHandler>? logger = null)
     {
         ArgumentNullException.ThrowIfNull(cacheProvider);
         _cache = cacheProvider.GetCache(HibpRangeCacheOptions.CacheName);
         _keyPrefix = options?.Value.KeyPrefix ?? HibpRangeCacheOptions.DefaultKeyPrefix;
         _metrics = metrics;
+        _logger = logger;
     }
 
     protected override async Task<HttpResponseMessage> SendAsync(
@@ -67,11 +71,14 @@ internal sealed class CachingHibpRangeHandler : DelegatingHandler
                 .SendAsync(request, cancellationToken)
                 .ConfigureAwait(false);
         }
-        catch (HttpRequestException) when (cached is not null)
+        catch (HttpRequestException ex) when (cached is not null)
         {
             // HIBP is unreachable but a cached range exists for this key: serve it
             // instead of failing the screening. The entry is left untouched, so the
             // next request still tries to revalidate.
+            _logger?.LogWarning(
+                ex,
+                "HIBP range request failed; serving the stale cached response.");
             _metrics?.Record(HibpRangeCacheOutcome.Stale, cached.Body.Length);
 
             return new(HttpStatusCode.OK)
@@ -91,11 +98,18 @@ internal sealed class CachingHibpRangeHandler : DelegatingHandler
                 return response;
             }
 
-            _metrics?.Record(HibpRangeCacheOutcome.Revalidated, cached.Body.Length);
-
-            // We are replacing this response with a synthetic 200, so the caller will
-            // never dispose the original response.
+            // A 304 confirms the cached body is still valid; re-save it so the freshness
+            // and fail-safe retention windows restart from this revalidation.
             response.Dispose();
+            await _cache.SetAsync(
+                cacheKey,
+                cached,
+                options: null,
+                tags: null,
+                token: cancellationToken)
+                .ConfigureAwait(false);
+
+            _metrics?.Record(HibpRangeCacheOutcome.Revalidated, cached.Body.Length);
 
             return new(HttpStatusCode.OK)
             {

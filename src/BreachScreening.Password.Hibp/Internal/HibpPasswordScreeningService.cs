@@ -129,6 +129,11 @@ internal sealed class HibpPasswordScreeningService : IPasswordScreeningService
             _logger.LogWarning(ex, "Reading the HIBP response failed.");
             result = PasswordScreeningResult.NotVerified(PasswordScreeningFailureReasons.Unavailable);
         }
+        catch (InvalidDataException ex)
+        {
+            _logger.LogWarning(ex, "Reading the HIBP response failed.");
+            result = PasswordScreeningResult.NotVerified(PasswordScreeningFailureReasons.Unavailable);
+        }
 
         TimeSpan elapsed = Stopwatch.GetElapsedTime(startTimestamp);
 

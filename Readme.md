@@ -301,4 +301,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\eng\run-local-checks.ps1
 
 or with PowerShell 7: `pwsh ./eng/run-local-checks.ps1`.
 
-Packed packages are written to `artifacts/packages`. The smoke check restores them from that local feed using `eng/package-smoke/BreachScreening.PackageSmoke.slnx` with an isolated `NUGET_PACKAGES` cache, then runs a minimal DI setup exercising `AddHibpPasswordScreening`, `AddHibpRangeCache`, and `AddPasswordScreeningValidator`. This script is for local/manual verification; GitHub Actions runs the equivalent steps defined in `.github/workflows/ci.yml`.
+Packed packages are written to `artifacts/packages`. The smoke check restores them from that local feed using `eng/package-smoke/BreachScreening.PackageSmoke.slnx` with an isolated `NUGET_PACKAGES` cache, then runs a minimal DI setup exercising `AddHibpPasswordScreening`, `AddHibpRangeCache`, and `AddPasswordScreeningValidator`, including `304` revalidation and stale cache fallback against a temporary local HTTP server. This script is for local/manual verification; GitHub Actions runs the equivalent steps defined in `.github/workflows/ci.yml`.
+
+Live HIBP contract tests are skipped by default. To run them against the real API (or via the manual/scheduled `Live HIBP Contract` workflow):
+
+```powershell
+$env:BREACH_SCREENING_RUN_LIVE_TESTS = '1'
+dotnet test tests/BreachScreening.Password.Hibp.Tests/BreachScreening.Password.Hibp.Tests.csproj --filter "Category=Live"
+```
