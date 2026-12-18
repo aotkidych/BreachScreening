@@ -1,0 +1,67 @@
+# AGENTS.md
+
+## Repo shape
+
+- .NET 10 (`net10.0`) solution `BreachScreening.slnx` contains 4 library packages, 3 xUnit test projects, and the MVC manual sample.
+- `src/BreachScreening.Password`: core contracts (`IPasswordScreeningService`, `PasswordScreeningContext`, results/reasons).
+- `src/BreachScreening.Password.Hibp`: HIBP provider, options/validation, hashing, rate limiting, metrics.
+- `src/BreachScreening.Password.Hibp.Cache`: optional FusionCache caching handler and cache metrics.
+- `src/BreachScreening.Password.AspNetCore.Identity`: `IPasswordValidator<TUser>` integration and policies.
+- `samples/BreachScreening.Password.AspNetCore.Identity.Mvc`: manual sample only; no tests are expected there.
+- `tests/Fixtures/Hibp/`: recorded real HIBP response fixtures shared (linked `None` items) into the Hibp and Cache test outputs. Keep fixture shapes/content intact; contract tests assert exact counts/line formats.
+- `tests/TESTING.md`: test implementation steps and coverage map for all nine test layers/gates.
+- `Readme.md` is also the NuGet package README (`PackageReadmeFile`) and contains the public configuration/metrics docs; update it when options, defaults, metrics, or public behavior change.
+- Each `src` project has `PublicAPI.Shipped.txt`/`PublicAPI.Unshipped.txt` enforced by `Microsoft.CodeAnalysis.PublicApiAnalyzers`; add/change declarations in `PublicAPI.Unshipped.txt` (never remove Shipped entries without a deliberate breaking-change release) — `RS0016`/`RS0017`/`RS0018` fail the build.
+- `eng/trim-analysis` is a tiny consumer published with `PublishTrimmed` and trim/AOT analyzers (`src/Directory.Build.props` sets `IsTrimmable`/`IsAotCompatible`); it is not part of the main solution.
+- Packaging metadata/version (`VersionPrefix = 1.0.0`) lives in `src/Directory.Build.props` and applies only to `src/` projects (not tests/sample/benchmarks).
+- Package references are direct per-project versions; there is no central package management or lock file.
+
+## Commands and verification
+
+- Full local verification (restore, Release build, tests, vulnerability scan, pack, package smoke):
+  `powershell -NoProfile -ExecutionPolicy Bypass -File .\eng\run-local-checks.ps1` (or `pwsh ./eng/run-local-checks.ps1`).
+- Manual CI steps:
+  ```powershell
+  dotnet restore BreachScreening.slnx
+  dotnet build BreachScreening.slnx --configuration Release --no-restore
+  dotnet test BreachScreening.slnx --configuration Release --no-build
+  dotnet pack BreachScreening.slnx --configuration Release --no-build --output artifacts/packages
+  ```
+- Run `dotnet` build/test/pack invocations sequentially; parallel runs in this workspace can hit locked DLLs/asset-cache errors.
+- Focused test filter example: `dotnet test tests\BreachScreening.Password.Hibp.Cache.Tests\BreachScreening.Password.Hibp.Cache.Tests.csproj --filter "FullyQualifiedName~Name"`.
+- Keep `eng/package-smoke` and `benchmarks/BreachScreening.Benchmarks` as standalone solutions; do not add them to `BreachScreening.slnx`. They intentionally consume packed `.nupkg` files / BenchmarkDotNet setup and are not part of normal PR build/restore.
+- Package smoke details: `eng/package-smoke` restores only packed packages from `artifacts/packages` via its own `NuGet.config`; CI derives `BreachScreeningPackageVersion` from MSBuild `Version`. Run `eng/run-local-checks.ps1` after changing package dependencies, DI registrations, or cache behavior.
+- Benchmarks: `dotnet run --project benchmarks\BreachScreening.Benchmarks\BreachScreening.Benchmarks.csproj --configuration Release -- --filter "*"` (dry validation: add `--job Dry`). Not in PR CI; manual/weekly workflow only.
+- Trim/AOT analysis: `dotnet publish eng\trim-analysis\BreachScreening.TrimAnalysis.csproj --configuration Release --runtime win-x64 --self-contained true`; CI also publishes for `linux-x64` in the `Trim and AOT analysis` step. Warnings fail that project (`TreatWarningsAsErrors`).
+- Live HIBP test is skipped by default (`[Trait("Category","Live")]`). Opt in with `$env:BREACH_SCREENING_RUN_LIVE_TESTS = '1'` and `--filter "Category=Live"`, or the manual/weekly `Live HIBP Contract` workflow. Never make it a default PR dependency.
+- Commit messages follow `fix:/feat:/test:/build:/ci:/refactor:` subject ending with `:` followed by `- ` bullets.
+
+## CI and security workflows
+
+- `.github/workflows/ci.yml` is the PR/push gate: restore → Release build → Release test → Trim and AOT analysis → NuGet vulnerability JSON check → pack → package smoke. Actions must stay pinned to full commit SHAs with `# vX.Y.Z` comments.
+- `.github/workflows/semgrep.yml`: Semgrep CE scan with digest-pinned `semgrep/semgrep` image; `.github/workflows/live-hibp.yml`, `.github/workflows/benchmarks.yml`, and `.github/workflows/mutation.yml` (Stryker.NET 5.2.0, solution mode) are manual/weekly only. Do not run mutation testing as a PR gate.
+- CodeQL uses GitHub default setup (no repository workflow file); do not add an advanced CodeQL workflow alongside it without disabling default setup.
+- `.github/dependabot.yml` configures weekly GitHub Actions + NuGet updates with a 7-day cooldown.
+- While a workflow file is in solution items, no repo workflow runs `eng/run-local-checks.ps1` or benchmarks on PRs.
+
+## Key domain and implementation invariants
+
+- Preserve deliberate legacy crypto: SHA-1 for HIBP k-anonymity lookups and NTLM's BouncyCastle MD4 hash implementation (`Org.BouncyCastle.Crypto.Digests.MD4Digest`). Do not "upgrade" these algorithms; password-derived buffers are zeroed in `finally`.
+- HTTPS-only HIBP by default: `HibpPasswordScreeningOptions.BaseAddress` must be `https://` unless `AllowInsecureHttp = true` (explicit opt-out for tests/trusted proxies). UserAgent rejects control characters; timeout/rate-limit values are bounded.
+- Do not register the mutable `HibpPasswordScreeningOptions` instance as a DI singleton or reintroduce `EnableMetrics` options. Metrics are collected only when the corresponding meter is subscribed. Internal consumers use `IOptionsFactory<T>.Create(...)` so each gets a validated private options instance.
+- Metrics meter names: provider `BreachScreening.Password.Hibp`, cache `BreachScreening.Password.Hibp.Cache`. Cache outcome tags are `hit`, `miss`, `revalidated`, `refreshed`, `stale`, `bypass`; `not_cacheable` was removed. `http.client.name` enrichment is registered as the innermost handler via `HibpHttpMetricsEnrichmentFilter` so every retry attempt is tagged.
+- HIBP parsing bounds are intentional: `HibpRangeSuffixMatcher.MaxResponseChars = 1024 * 1024` chars and `MaxLineLength = 128` (overlong lines are skipped, invalid response if no valid line); cache handler uses separate `MaxResponseBodyBytes = 1024 * 1024` bytes with cross-reference comments — keep both constants separate/in sync.
+- Service catches `HttpRequestException`, `IOException`, and `InvalidDataException` (corrupt compressed bodies) as `Unavailable`; caller cancellation propagates; timeouts map to `Timeout`. Oversized response behavior differs: provider matcher returns `InvalidResponse` with no cache package, cache handler throws `HttpRequestException` → provider reports `Unavailable`.
+- Cache policy: real HIBP responses commonly omit `ETag`/`Last-Modified`. Responses with validators are conditionally revalidated (`304` re-saves the entry to restart `Duration`/`FailSafeMaxDuration`); responses without validators are cached and served directly while fresh (`Duration`), refetched when stale. Stale fallback serves the cached body only on transport `HttpRequestException` within `FailSafeMaxDuration`; timeouts, cancellation, non-success statuses, and oversized bodies do not use stale fallback.
+- `CachingHibpRangeHandlerOrderingFilter` forces the cache handler outermost on the HIBP named client so fresh cache hits skip rate limiting, host resilience/retries, and metrics enrichment. Outbound requests still flow through them. Registration order of `AddHibpRangeCache` vs `AddHibpPasswordScreening` must not change behavior.
+- Defaults: `HibpRangeCacheOptions.MaxEntries = 1024`, `Duration = 12h`, `FailSafeMaxDuration = 7d`; cache package owns a dedicated keyed `MemoryCache` + named FusionCache and must not modify host `IMemoryCache`/default `IFusionCache`.
+- Identity validator defaults to fail-open `NotVerifiedBehavior.Allow` (host policy decision). `PasswordScreeningContext.MaxPasswordLength = 1024` and `PasswordScreeningValidator`'s `PasswordTooLong` pre-check are deliberately duplicated (context invariant + Identity error instead of throwing); keep both.
+
+## Testing quirks
+
+- Unit, integration, contract, and property tests live in the three test projects; don't add tests to the MVC sample. Identity integration tests use real `UserManager<TUser>`/`InMemoryUserPasswordStore` + `AddDataProtection`/`AddDefaultTokenProviders` rather than EF/MVC.
+- Tests using global `MeterListener` (`MetricsCapture`) belong to `[Collection("HibpMetrics")]` or `[Collection("HibpRangeCacheMetrics")]` so metrics assertions do not run in parallel; keep `MetricsCapture` thread-safe.
+- `RawHttpServer` in Hibp integration tests is a loopback TCP server for real `SocketsHttpHandler` behavior (gzip/deflate, chunked, TLS, resets, redirects, timeouts). Cache/transport tests often use short `Duration` (50 ms) plus `Task.Delay`; preserve margins when changing timings.
+- FsCheck property tests use `[Property(MaxTest = ...)]` from `FsCheck.Xunit`; keep properties deterministic/no-network.
+- Allocation guardrail test parses an exact 1 MiB padded body and asserts allocations stay under 16 MiB; keep it in the normal suite.
+- Package smoke test project (`eng/package-smoke`) targets `net10.0` and references only packed `BreachScreening.*` packages; it must not gain `ProjectReference`s to `src/` projects.

@@ -1,0 +1,28 @@
+#nullable enable
+BreachScreening.Password.Hibp.Cache.HibpRangeCacheDiagnostics
+BreachScreening.Password.Hibp.Cache.HibpRangeCacheEntry
+BreachScreening.Password.Hibp.Cache.HibpRangeCacheEntry.Body.get -> byte[]!
+BreachScreening.Password.Hibp.Cache.HibpRangeCacheEntry.Body.init -> void
+BreachScreening.Password.Hibp.Cache.HibpRangeCacheEntry.ETag.get -> string?
+BreachScreening.Password.Hibp.Cache.HibpRangeCacheEntry.ETag.init -> void
+BreachScreening.Password.Hibp.Cache.HibpRangeCacheEntry.HibpRangeCacheEntry() -> void
+BreachScreening.Password.Hibp.Cache.HibpRangeCacheEntry.LastModified.get -> System.DateTimeOffset?
+BreachScreening.Password.Hibp.Cache.HibpRangeCacheEntry.LastModified.init -> void
+BreachScreening.Password.Hibp.Cache.HibpRangeCacheOptions
+BreachScreening.Password.Hibp.Cache.HibpRangeCacheOptions.Duration.get -> System.TimeSpan
+BreachScreening.Password.Hibp.Cache.HibpRangeCacheOptions.Duration.set -> void
+BreachScreening.Password.Hibp.Cache.HibpRangeCacheOptions.FailSafeMaxDuration.get -> System.TimeSpan
+BreachScreening.Password.Hibp.Cache.HibpRangeCacheOptions.FailSafeMaxDuration.set -> void
+BreachScreening.Password.Hibp.Cache.HibpRangeCacheOptions.HibpRangeCacheOptions() -> void
+BreachScreening.Password.Hibp.Cache.HibpRangeCacheOptions.KeyPrefix.get -> string!
+BreachScreening.Password.Hibp.Cache.HibpRangeCacheOptions.KeyPrefix.set -> void
+BreachScreening.Password.Hibp.Cache.HibpRangeCacheOptions.MaxEntries.get -> int
+BreachScreening.Password.Hibp.Cache.HibpRangeCacheOptions.MaxEntries.set -> void
+BreachScreening.Password.Hibp.Cache.HibpRangeCacheServiceCollectionExtensions
+const BreachScreening.Password.Hibp.Cache.HibpRangeCacheDiagnostics.MeterName = "BreachScreening.Password.Hibp.Cache" -> string!
+const BreachScreening.Password.Hibp.Cache.HibpRangeCacheOptions.CacheName = "BreachScreening.Password.Hibp.RangeCache" -> string!
+const BreachScreening.Password.Hibp.Cache.HibpRangeCacheOptions.DefaultKeyPrefix = "BreachScreening.Password.Hibp:range:" -> string!
+const BreachScreening.Password.Hibp.Cache.HibpRangeCacheOptions.MaxAllowedEntries = 1000000 -> int
+const BreachScreening.Password.Hibp.Cache.HibpRangeCacheOptions.SectionName = "Hibp:RangeCache" -> string!
+static BreachScreening.Password.Hibp.Cache.HibpRangeCacheServiceCollectionExtensions.AddHibpRangeCache(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<BreachScreening.Password.Hibp.Cache.HibpRangeCacheOptions!>? configureOptions = null) -> ZiggyCreatures.Caching.Fusion.IFusionCacheBuilder!
+static readonly BreachScreening.Password.Hibp.Cache.HibpRangeCacheOptions.MaxAllowedDuration -> System.TimeSpan

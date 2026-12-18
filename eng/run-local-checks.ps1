@@ -57,6 +57,17 @@ try {
     dotnet test BreachScreening.slnx --configuration Release --no-build
     Assert-ExitCode 'Test'
 
+    $trimOutput = Join-Path ([System.IO.Path]::GetTempPath()) 'breach-screening-trim'
+    try {
+        dotnet publish eng\trim-analysis\BreachScreening.TrimAnalysis.csproj --configuration Release --runtime win-x64 --self-contained true --output $trimOutput
+        Assert-ExitCode 'Trim/AOT analysis'
+    }
+    finally {
+        if (Test-Path $trimOutput) {
+            Remove-Item $trimOutput -Recurse -Force
+        }
+    }
+
     $reportText = (& dotnet list BreachScreening.slnx package --vulnerable --include-transitive --no-restore --format json) -join [Environment]::NewLine
     Assert-ExitCode 'Vulnerability check'
     $report = $reportText | ConvertFrom-Json

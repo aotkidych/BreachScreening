@@ -29,6 +29,9 @@ jobs:
       - name: Test
         run: dotnet test BreachScreening.slnx --configuration Release --no-build
 
+      - name: Trim and AOT analysis
+        run: dotnet publish eng/trim-analysis/BreachScreening.TrimAnalysis.csproj --configuration Release --runtime linux-x64 --self-contained true --output artifacts/trim
+
       - name: Check vulnerable packages
         shell: bash
         run: |

@@ -1,0 +1,46 @@
+#nullable enable
+BreachScreening.Password.Hibp.HibpHashAlgorithm
+BreachScreening.Password.Hibp.HibpHashAlgorithm.Ntlm = 1 -> BreachScreening.Password.Hibp.HibpHashAlgorithm
+BreachScreening.Password.Hibp.HibpHashAlgorithm.Sha1 = 0 -> BreachScreening.Password.Hibp.HibpHashAlgorithm
+BreachScreening.Password.Hibp.HibpHeaderNames
+BreachScreening.Password.Hibp.HibpPasswordScreeningDiagnostics
+BreachScreening.Password.Hibp.HibpPasswordScreeningOptions
+BreachScreening.Password.Hibp.HibpPasswordScreeningOptions.AddPadding.get -> bool
+BreachScreening.Password.Hibp.HibpPasswordScreeningOptions.AddPadding.set -> void
+BreachScreening.Password.Hibp.HibpPasswordScreeningOptions.AllowInsecureHttp.get -> bool
+BreachScreening.Password.Hibp.HibpPasswordScreeningOptions.AllowInsecureHttp.set -> void
+BreachScreening.Password.Hibp.HibpPasswordScreeningOptions.BaseAddress.get -> System.Uri!
+BreachScreening.Password.Hibp.HibpPasswordScreeningOptions.BaseAddress.set -> void
+BreachScreening.Password.Hibp.HibpPasswordScreeningOptions.HashAlgorithm.get -> BreachScreening.Password.Hibp.HibpHashAlgorithm
+BreachScreening.Password.Hibp.HibpPasswordScreeningOptions.HashAlgorithm.set -> void
+BreachScreening.Password.Hibp.HibpPasswordScreeningOptions.HibpPasswordScreeningOptions() -> void
+BreachScreening.Password.Hibp.HibpPasswordScreeningOptions.PrefixLength.get -> int
+BreachScreening.Password.Hibp.HibpPasswordScreeningOptions.PrefixLength.set -> void
+BreachScreening.Password.Hibp.HibpPasswordScreeningOptions.RateLimiting.get -> BreachScreening.Password.Hibp.HibpRateLimitingOptions!
+BreachScreening.Password.Hibp.HibpPasswordScreeningOptions.RateLimiting.set -> void
+BreachScreening.Password.Hibp.HibpPasswordScreeningOptions.Timeout.get -> System.TimeSpan
+BreachScreening.Password.Hibp.HibpPasswordScreeningOptions.Timeout.set -> void
+BreachScreening.Password.Hibp.HibpPasswordScreeningOptions.UserAgent.get -> string!
+BreachScreening.Password.Hibp.HibpPasswordScreeningOptions.UserAgent.set -> void
+BreachScreening.Password.Hibp.HibpPasswordScreeningServiceCollectionExtensions
+BreachScreening.Password.Hibp.HibpRateLimitingOptions
+BreachScreening.Password.Hibp.HibpRateLimitingOptions.Enabled.get -> bool
+BreachScreening.Password.Hibp.HibpRateLimitingOptions.Enabled.set -> void
+BreachScreening.Password.Hibp.HibpRateLimitingOptions.HibpRateLimitingOptions() -> void
+BreachScreening.Password.Hibp.HibpRateLimitingOptions.QueueLimit.get -> int
+BreachScreening.Password.Hibp.HibpRateLimitingOptions.QueueLimit.set -> void
+BreachScreening.Password.Hibp.HibpRateLimitingOptions.QueueProcessingOrder.get -> System.Threading.RateLimiting.QueueProcessingOrder
+BreachScreening.Password.Hibp.HibpRateLimitingOptions.QueueProcessingOrder.set -> void
+BreachScreening.Password.Hibp.HibpRateLimitingOptions.ReplenishmentPeriod.get -> System.TimeSpan
+BreachScreening.Password.Hibp.HibpRateLimitingOptions.ReplenishmentPeriod.set -> void
+BreachScreening.Password.Hibp.HibpRateLimitingOptions.TokenLimit.get -> int
+BreachScreening.Password.Hibp.HibpRateLimitingOptions.TokenLimit.set -> void
+BreachScreening.Password.Hibp.HibpRateLimitingOptions.TokensPerPeriod.get -> int
+BreachScreening.Password.Hibp.HibpRateLimitingOptions.TokensPerPeriod.set -> void
+const BreachScreening.Password.Hibp.HibpHeaderNames.AddPadding = "Add-Padding" -> string!
+const BreachScreening.Password.Hibp.HibpHeaderNames.IfNoneMatch = "If-None-Match" -> string!
+const BreachScreening.Password.Hibp.HibpHeaderNames.UserAgent = "User-Agent" -> string!
+const BreachScreening.Password.Hibp.HibpPasswordScreeningDiagnostics.HttpClientNameTag = "http.client.name" -> string!
+const BreachScreening.Password.Hibp.HibpPasswordScreeningDiagnostics.MeterName = "BreachScreening.Password.Hibp" -> string!
+const BreachScreening.Password.Hibp.HibpPasswordScreeningServiceCollectionExtensions.HttpClientName = "BreachScreening.Password.Hibp" -> string!
+static BreachScreening.Password.Hibp.HibpPasswordScreeningServiceCollectionExtensions.AddHibpPasswordScreening(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<BreachScreening.Password.Hibp.HibpPasswordScreeningOptions!>! configureOptions) -> Microsoft.Extensions.DependencyInjection.IHttpClientBuilder!

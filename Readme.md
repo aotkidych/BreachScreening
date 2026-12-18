@@ -293,7 +293,7 @@ dotnet build BreachScreening.slnx --configuration Release --no-restore
 dotnet test BreachScreening.slnx --configuration Release --no-build
 ```
 
-To run the full local verification pipeline (restore, Release build, tests, NuGet vulnerability scan, pack, and package consumption smoke test):
+To run the full local verification pipeline (restore, Release build, tests, trim/AOT analysis, NuGet vulnerability scan, pack, and package consumption smoke test):
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\eng\run-local-checks.ps1
@@ -301,7 +301,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\eng\run-local-checks.ps1
 
 or with PowerShell 7: `pwsh ./eng/run-local-checks.ps1`.
 
-Packed packages are written to `artifacts/packages`. The smoke check restores them from that local feed using `eng/package-smoke/BreachScreening.PackageSmoke.slnx` with an isolated `NUGET_PACKAGES` cache, then runs a minimal DI setup exercising `AddHibpPasswordScreening`, `AddHibpRangeCache`, and `AddPasswordScreeningValidator`, including `304` revalidation and stale cache fallback against a temporary local HTTP server. This script is for local/manual verification; GitHub Actions runs the equivalent steps defined in `.github/workflows/ci.yml`.
+Packed packages are written to `artifacts/packages`. The smoke check restores them from that local feed using `eng/package-smoke/BreachScreening.PackageSmoke.slnx` with an isolated `NUGET_PACKAGES` cache, then runs a minimal DI setup exercising `AddHibpPasswordScreening`, `AddHibpRangeCache`, and `AddPasswordScreeningValidator`, including `304` revalidation and stale cache fallback against a temporary local HTTP server. This script is for local/manual verification; GitHub Actions runs the equivalent steps defined in `.github/workflows/ci.yml`. The full test implementation map is documented in `tests/TESTING.md`.
 
 Live HIBP contract tests are skipped by default. To run them against the real API (or via the manual/scheduled `Live HIBP Contract` workflow):
 
@@ -319,3 +319,16 @@ dotnet run --project benchmarks\BreachScreening.Benchmarks\BreachScreening.Bench
 ```
 
 They also run on the manual/weekly `Benchmarks` workflow (`workflow_dispatch` or Sunday schedule). Parser allocation guardrails (`MaxResponseChars`/`MaxResponseBodyBytes`) are covered by a normal unit test with a fixed 16 MiB bound.
+
+### Test-quality and API gates
+
+- **Public API compatibility**: all library projects use `Microsoft.CodeAnalysis.PublicApiAnalyzers` with `PublicAPI.Shipped.txt` and `PublicAPI.Unshipped.txt`. Declare new/changed public symbols in `PublicAPI.Unshipped.txt`; undeclared or removed symbols (`RS0016`/`RS0017`/`RS0018`) fail the build.
+- **Trim/AOT analysis**: libraries set `IsTrimmable` and `IsAotCompatible`; `eng/trim-analysis` is a tiny consumer published with `PublishTrimmed` and trim/AOT analyzers as part of CI. Run locally with:
+  ```powershell
+  dotnet publish eng\trim-analysis\BreachScreening.TrimAnalysis.csproj --configuration Release --runtime win-x64 --self-contained true
+  ```
+- **Mutation testing**: Stryker.NET runs from the manual/weekly `Mutation Tests` workflow (`.github/workflows/mutation.yml`), not on PRs:
+  ```powershell
+  dotnet tool install dotnet-stryker --version 5.2.0 --tool-path .dotnet-tools
+  .\.dotnet-tools\dotnet-stryker --solution BreachScreening.slnx --configuration Release --reporter cleartext --break-at 0
+  ```
