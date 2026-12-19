@@ -19,6 +19,7 @@
     <Project Path="src/BreachScreening.Password.Hibp.Cache/BreachScreening.Password.Hibp.Cache.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/BreachScreening.Password.AspNetCore.Identity.Mvc.Tests/BreachScreening.Password.AspNetCore.Identity.Mvc.Tests.csproj" />
     <Project Path="tests/BreachScreening.Password.AspNetCore.Identity.Tests/BreachScreening.Password.AspNetCore.Identity.Tests.csproj" />
     <Project Path="tests/BreachScreening.Password.Hibp.Cache.Tests/BreachScreening.Password.Hibp.Cache.Tests.csproj" />
     <Project Path="tests/BreachScreening.Password.Hibp.Tests/BreachScreening.Password.Hibp.Tests.csproj" />

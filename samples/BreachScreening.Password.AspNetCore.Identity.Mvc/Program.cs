@@ -52,8 +52,11 @@ if (!string.IsNullOrWhiteSpace(otlpEndpoint))
 string dataDirectory = Path.Combine(builder.Environment.ContentRootPath, "App_Data");
 Directory.CreateDirectory(dataDirectory);
 
-builder.Services.AddDbContext<AppDbContext>(options =>
-    options.UseSqlite($"Data Source={Path.Combine(dataDirectory, "sample.db")}"));
+// Default to a local SQLite file. Tests override ConnectionStrings:DefaultConnection
+// with an isolated temporary database file.
+string connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
+    ?? $"Data Source={Path.Combine(dataDirectory, "sample.db")}";
+builder.Services.AddDbContext<AppDbContext>(options => options.UseSqlite(connectionString));
 
 builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options =>
     {
@@ -119,3 +122,5 @@ app.MapControllerRoute(
     pattern: "{controller=Home}/{action=Index}/{id?}");
 
 app.Run();
+
+public partial class Program;

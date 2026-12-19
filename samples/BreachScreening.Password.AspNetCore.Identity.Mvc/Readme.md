@@ -81,6 +81,16 @@ The HIBP range cache has the FusionCache name `BreachScreening.Password.Hibp.Ran
 
 Run an OpenTelemetry Collector listening for OTLP gRPC on `4317`, start the sample, trigger a registration/password validation, and inspect the emitted logs and metrics. Remove the `Otel` section to disable export.
 
+## Tests
+
+HTTP-level end-to-end tests live in `tests/BreachScreening.Password.AspNetCore.Identity.Mvc.Tests` and run as part of the normal `dotnet test BreachScreening.slnx` CI gate:
+
+```powershell
+dotnet test tests/BreachScreening.Password.AspNetCore.Identity.Mvc.Tests/BreachScreening.Password.AspNetCore.Identity.Mvc.Tests.csproj --configuration Release
+```
+
+They use `WebApplicationFactory<Program>` with AngleSharp to submit the real forms, cookies, and anti-forgery tokens. Each factory instance replaces `AppDbContext` with a fresh temporary SQLite file (`Pooling=False`) that is deleted on dispose, and replaces the named HIBP `HttpClient` primary handler with an in-memory stub, so tests never call the live HIBP API or touch `App_Data/sample.db`. `ConnectionStrings:DefaultConnection` can still be configured to point the manually-run sample at another SQLite database.
+
 ## Manual tests
 
 Use `password` as the breached password. Use any unique 8+ character password as the safe password.
