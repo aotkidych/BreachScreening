@@ -83,7 +83,7 @@ try {
     dotnet pack BreachScreening.slnx --configuration Release --no-build --output artifacts\packages
     Assert-ExitCode 'Pack'
 
-    $packageVersion = ((& dotnet msbuild src\BreachScreening.Password\BreachScreening.Password.csproj -getProperty:Version) -join '').Trim()
+    $packageVersion = ((& dotnet msbuild src\BreachScreening.Password\BreachScreening.Password.csproj -t:MinVer -getProperty:Version) -join '').Trim()
     Assert-ExitCode 'Resolve package version'
 
     $smokePackages = Join-Path ([System.IO.Path]::GetTempPath()) 'breach-screening-package-smoke-packages'

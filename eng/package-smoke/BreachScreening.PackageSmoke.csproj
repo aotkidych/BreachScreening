@@ -7,7 +7,7 @@
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <IsPackable>false</IsPackable>
-    <!-- Keep the fallback in sync with VersionPrefix in src/Directory.Build.props. -->
+    <!-- Normally supplied by CI/run-local-checks.ps1 from the MinVer-calculated Version property. -->
     <BreachScreeningPackageVersion Condition="'$(BreachScreeningPackageVersion)' == ''">1.0.0</BreachScreeningPackageVersion>
   </PropertyGroup>
 
