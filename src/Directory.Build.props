@@ -9,7 +9,7 @@
     <PackageProjectUrl>https://github.com/aotkidych/BreachScreening</PackageProjectUrl>
     <RepositoryUrl>https://github.com/aotkidych/BreachScreening</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
-    <PackageReadmeFile>Readme.md</PackageReadmeFile>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
@@ -36,7 +36,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="$(MSBuildThisFileDirectory)../Readme.md"
+    <None Include="$(MSBuildThisFileDirectory)../README.md"
           Pack="true"
           PackagePath="\"
           Visible="false" />

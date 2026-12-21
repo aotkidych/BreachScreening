@@ -10,7 +10,7 @@
 - `samples/BreachScreening.Password.AspNetCore.Identity.Mvc`: manual sample only; no tests are expected there.
 - `tests/Fixtures/Hibp/`: recorded real HIBP response fixtures shared (linked `None` items) into the Hibp and Cache test outputs. Keep fixture shapes/content intact; contract tests assert exact counts/line formats.
 - `tests/TESTING.md`: test implementation steps and coverage map for all nine test layers/gates.
-- `Readme.md` is also the NuGet package README (`PackageReadmeFile`) and contains the public configuration/metrics docs; update it when options, defaults, metrics, or public behavior change.
+- `README.md` is the NuGet package README (`PackageReadmeFile`); detailed configuration/metrics docs live in `docs/TECHNICAL.md`. Update the technical docs when options, defaults, metrics, or public behavior change.
 - Each `src` project has `PublicAPI.Shipped.txt`/`PublicAPI.Unshipped.txt` enforced by `Microsoft.CodeAnalysis.PublicApiAnalyzers`; add/change declarations in `PublicAPI.Unshipped.txt` (never remove Shipped entries without a deliberate breaking-change release) — `RS0016`/`RS0017`/`RS0018` fail the build.
 - `eng/trim-analysis` is a tiny consumer published with `PublishTrimmed` and trim/AOT analyzers (`src/Directory.Build.props` sets `IsTrimmable`/`IsAotCompatible`); it is not part of the main solution.
 - Packaging metadata lives in `src/Directory.Build.props` and applies only to `src/` projects (not tests/sample). Package versions come from MinVer git tags (`v*`, e.g. `v1.0.0`); untagged builds before the first tag default to the `1.0` `MinVerMinimumMajorMinor` prerelease range. CI derives the version with `dotnet msbuild ... -t:MinVer -getProperty:Version` before package smoke.
