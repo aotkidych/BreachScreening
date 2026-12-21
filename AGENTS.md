@@ -13,7 +13,7 @@
 - `Readme.md` is also the NuGet package README (`PackageReadmeFile`) and contains the public configuration/metrics docs; update it when options, defaults, metrics, or public behavior change.
 - Each `src` project has `PublicAPI.Shipped.txt`/`PublicAPI.Unshipped.txt` enforced by `Microsoft.CodeAnalysis.PublicApiAnalyzers`; add/change declarations in `PublicAPI.Unshipped.txt` (never remove Shipped entries without a deliberate breaking-change release) — `RS0016`/`RS0017`/`RS0018` fail the build.
 - `eng/trim-analysis` is a tiny consumer published with `PublishTrimmed` and trim/AOT analyzers (`src/Directory.Build.props` sets `IsTrimmable`/`IsAotCompatible`); it is not part of the main solution.
-- Packaging metadata lives in `src/Directory.Build.props` and applies only to `src/` projects (not tests/sample/benchmarks). Package versions come from MinVer git tags (`v*`, e.g. `v1.0.0`); untagged builds before the first tag default to the `1.0` `MinVerMinimumMajorMinor` prerelease range. CI derives the version with `dotnet msbuild ... -t:MinVer -getProperty:Version` before package smoke.
+- Packaging metadata lives in `src/Directory.Build.props` and applies only to `src/` projects (not tests/sample). Package versions come from MinVer git tags (`v*`, e.g. `v1.0.0`); untagged builds before the first tag default to the `1.0` `MinVerMinimumMajorMinor` prerelease range. CI derives the version with `dotnet msbuild ... -t:MinVer -getProperty:Version` before package smoke.
 - Package references are direct per-project versions; there is no central package management or lock file.
 
 ## Commands and verification
@@ -29,20 +29,19 @@
   ```
 - Run `dotnet` build/test/pack invocations sequentially; parallel runs in this workspace can hit locked DLLs/asset-cache errors.
 - Focused test filter example: `dotnet test tests\BreachScreening.Password.Hibp.Cache.Tests\BreachScreening.Password.Hibp.Cache.Tests.csproj --filter "FullyQualifiedName~Name"`.
-- Keep `eng/package-smoke` and `benchmarks/BreachScreening.Benchmarks` as standalone solutions; do not add them to `BreachScreening.slnx`. They intentionally consume packed `.nupkg` files / BenchmarkDotNet setup and are not part of normal PR build/restore.
+- Keep `eng/package-smoke` as a standalone solution; do not add it to `BreachScreening.slnx`. It intentionally consumes packed `.nupkg` files and is not part of normal PR build/restore.
 - Package smoke details: `eng/package-smoke` restores only packed packages from `artifacts/packages` via its own `NuGet.config`; CI derives `BreachScreeningPackageVersion` from the MinVer-calculated MSBuild `Version` (`-t:MinVer -getProperty:Version`). Run `eng/run-local-checks.ps1` after changing package dependencies, DI registrations, or cache behavior.
-- Benchmarks: `dotnet run --project benchmarks\BreachScreening.Benchmarks\BreachScreening.Benchmarks.csproj --configuration Release -- --filter "*"` (dry validation: add `--job Dry`). Not in PR CI; manual/weekly workflow only.
 - Trim/AOT analysis: `dotnet publish eng\trim-analysis\BreachScreening.TrimAnalysis.csproj --configuration Release --runtime win-x64 --self-contained true`; CI also publishes for `linux-x64` in the `Trim and AOT analysis` step. Warnings fail that project (`TreatWarningsAsErrors`).
-- Live HIBP test is skipped by default (`[Trait("Category","Live")]`). Opt in with `$env:BREACH_SCREENING_RUN_LIVE_TESTS = '1'` and `--filter "Category=Live"`, or the manual/weekly `Live HIBP Contract` workflow. Never make it a default PR dependency.
+- Live HIBP test is skipped by default (`[Trait("Category","Live")]`). Opt in with `$env:BREACH_SCREENING_RUN_LIVE_TESTS = '1'` and `--filter "Category=Live"`, or the manual/weekly `Live Tests` workflow. Never make it a default PR dependency.
 - Commit messages follow `fix:/feat:/test:/build:/ci:/refactor:` subject ending with `:` followed by `- ` bullets.
 
 ## CI and security workflows
 
 - `.github/workflows/dotnet.yml` is the PR/push gate: restore → Release build → Release test → Trim and AOT analysis → NuGet vulnerability JSON check → pack → package smoke. Actions must stay pinned to full commit SHAs with `# vX.Y.Z` comments.
-- `.github/workflows/semgrep.yml`: Semgrep CE scan with digest-pinned `semgrep/semgrep` image; `.github/workflows/live-hibp.yml`, `.github/workflows/benchmarks.yml`, and `.github/workflows/mutation.yml` (Stryker.NET 5.2.0, solution mode) are manual/weekly only. Do not run mutation testing as a PR gate.
+- `.github/workflows/semgrep.yml`: Semgrep CE scan with digest-pinned `semgrep/semgrep` image; `.github/workflows/live-tests.yml` and `.github/workflows/mutation.yml` (Stryker.NET 5.2.0, solution mode) are manual/weekly only. Do not run mutation testing as a PR gate.
 - CodeQL uses GitHub default setup (no repository workflow file); do not add an advanced CodeQL workflow alongside it without disabling default setup.
 - `.github/dependabot.yml` configures weekly GitHub Actions + NuGet updates with a 7-day cooldown.
-- While a workflow file is in solution items, no repo workflow runs `eng/run-local-checks.ps1` or benchmarks on PRs.
+- While a workflow file is in solution items, no repo workflow runs `eng/run-local-checks.ps1` on PRs.
 
 ## Key domain and implementation invariants
 

@@ -303,22 +303,12 @@ or with PowerShell 7: `pwsh ./eng/run-local-checks.ps1`.
 
 Packed packages are written to `artifacts/packages`. The smoke check restores them from that local feed using `eng/package-smoke/BreachScreening.PackageSmoke.slnx` with an isolated `NUGET_PACKAGES` cache, then runs a minimal DI setup exercising `AddHibpPasswordScreening`, `AddHibpRangeCache`, and `AddPasswordScreeningValidator`, including `304` revalidation and stale cache fallback against a temporary local HTTP server. This script is for local/manual verification; GitHub Actions runs the equivalent steps defined in `.github/workflows/dotnet.yml`. The full test implementation map is documented in `tests/TESTING.md`.
 
-Live HIBP contract tests are skipped by default. To run them against the real API (or via the manual/scheduled `Live HIBP Contract` workflow):
+Live HIBP contract tests are skipped by default. To run them against the real API (or via the manual/scheduled `Live Tests` workflow):
 
 ```powershell
 $env:BREACH_SCREENING_RUN_LIVE_TESTS = '1'
 dotnet test tests/BreachScreening.Password.Hibp.Tests/BreachScreening.Password.Hibp.Tests.csproj --filter "Category=Live"
 ```
-
-### Benchmarks
-
-BenchmarkDotNet benchmarks live in `benchmarks/BreachScreening.Benchmarks` (separate solution; not part of PR CI). They cover password hashing, the range matcher on a ~100 KB response, cache handler hit/stale/refresh, and rate limiter throughput. Run locally with:
-
-```powershell
-dotnet run --project benchmarks\BreachScreening.Benchmarks\BreachScreening.Benchmarks.csproj --configuration Release -- --filter "*"
-```
-
-They also run on the manual/weekly `Benchmarks` workflow (`workflow_dispatch` or Sunday schedule). Parser allocation guardrails (`MaxResponseChars`/`MaxResponseBodyBytes`) are covered by a normal unit test with a fixed 16 MiB bound.
 
 ### Test-quality and API gates
 

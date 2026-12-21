@@ -5,9 +5,8 @@
     <File Path="Readme.md" />
   </Folder>
   <Folder Name="/Solution Items/.github/workflows/">
-    <File Path=".github/workflows/benchmarks.yml" />
     <File Path=".github/workflows/dotnet.yml" />
-    <File Path=".github/workflows/live-hibp.yml" />
+    <File Path=".github/workflows/live-tests.yml" />
     <File Path=".github/workflows/mutation.yml" />
     <File Path=".github/workflows/semgrep.yml" />
   </Folder>
