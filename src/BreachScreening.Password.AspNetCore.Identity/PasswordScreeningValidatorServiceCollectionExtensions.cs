@@ -43,6 +43,11 @@ public static class PasswordScreeningValidatorServiceCollectionExtensions
                 PasswordScreeningValidatorOptionsValidator>());
 
         services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<
+                IValidateOptions<PasswordScreeningValidatorOptions>,
+                PasswordScreeningUserStateValidator<TUser>>());
+
+        services.TryAddEnumerable(
             ServiceDescriptor.Scoped<IPasswordValidator<TUser>, PasswordScreeningValidator<TUser>>());
     }
 }

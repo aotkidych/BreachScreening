@@ -124,6 +124,24 @@ public sealed class HibpPasswordScreeningServiceCollectionExtensionsTests
     }
 
     [Fact]
+    public void AddHibpPasswordScreening_ConfiguresNamedHttpClientWithInfiniteTimeout()
+    {
+        var services = new ServiceCollection();
+        services.AddHibpPasswordScreening(options =>
+        {
+            options.BaseAddress = new Uri("https://api.pwnedpasswords.com/");
+            options.UserAgent = "MyApp/1.0";
+        });
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+        HttpClient client = provider
+            .GetRequiredService<IHttpClientFactory>()
+            .CreateClient(HibpPasswordScreeningServiceCollectionExtensions.HttpClientName);
+
+        Assert.Equal(Timeout.InfiniteTimeSpan, client.Timeout);
+    }
+
+    [Fact]
     public void AddHibpPasswordScreening_ReturnsHttpClientBuilderForTypedClient()
     {
         var services = new ServiceCollection();

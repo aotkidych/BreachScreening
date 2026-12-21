@@ -43,6 +43,9 @@ public static class HibpPasswordScreeningServiceCollectionExtensions
 
         IHttpClientBuilder httpClientBuilder = services
             .AddHttpClient(HttpClientName)
+            // HibpPasswordScreeningOptions.Timeout is the single request timeout; avoid the
+            // HttpClient default 100-second timeout truncating configured/infinite values.
+            .ConfigureHttpClient(static client => client.Timeout = Timeout.InfiniteTimeSpan)
             .AddHttpMessageHandler<HibpRateLimitingHandler>()
             .ConfigurePrimaryHttpMessageHandler(static () => new SocketsHttpHandler
             {

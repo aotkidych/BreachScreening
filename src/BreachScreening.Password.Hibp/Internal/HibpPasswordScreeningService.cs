@@ -134,6 +134,32 @@ internal sealed class HibpPasswordScreeningService : IPasswordScreeningService
             _logger.LogWarning(ex, "Reading the HIBP response failed.");
             result = PasswordScreeningResult.NotVerified(PasswordScreeningFailureReasons.Unavailable);
         }
+        catch (TimeoutException ex)
+        {
+            _logger.LogWarning(ex, "HIBP screening timed out.");
+            result = PasswordScreeningResult.NotVerified(PasswordScreeningFailureReasons.Timeout);
+        }
+        catch (Exception ex)
+        {
+            string? failureReason = _options.ExceptionFailureReasonMapper?.Invoke(ex);
+            if (string.IsNullOrWhiteSpace(failureReason))
+            {
+                throw;
+            }
+
+            if (cancellationToken.IsCancellationRequested)
+            {
+                _logger.LogDebug("HIBP screening was canceled by the caller.");
+                throw new OperationCanceledException(cancellationToken);
+            }
+
+            _logger.LogWarning(
+                ex,
+                "HIBP screening failed and was mapped to {FailureReason} by the configured exception mapper.",
+                failureReason);
+
+            result = PasswordScreeningResult.NotVerified(failureReason);
+        }
 
         TimeSpan elapsed = Stopwatch.GetElapsedTime(startTimestamp);
 

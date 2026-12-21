@@ -38,8 +38,14 @@ jobs:
       - name: Check vulnerable packages
         shell: bash
         run: |
+          set -euo pipefail
           report="$RUNNER_TEMP/vulnerabilities.json"
           dotnet list BreachScreening.slnx package --vulnerable --include-transitive --no-restore --format json > "$report"
+          if ! jq -e 'type == "object"' "$report" > /dev/null; then
+            cat "$report"
+            echo "::error::Could not read the vulnerability report JSON."
+            exit 1
+          fi
           if jq -e '[.. | objects | (.vulnerabilities? // empty) | .[]] | length > 0' "$report" > /dev/null; then
             cat "$report"
             echo "::error::Vulnerable NuGet packages were detected."

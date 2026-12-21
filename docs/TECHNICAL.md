@@ -124,7 +124,7 @@ The library logs through `ILogger<T>` when the host configures logging and falls
 
 ## HTTP resilience
 
-The library does not reference Polly; `AddHibpPasswordScreening` returns `IHttpClientBuilder` so the host can add resilience. For example, with `Microsoft.Extensions.Http.Resilience` (Polly v8):
+The library does not reference Polly; `AddHibpPasswordScreening` returns `IHttpClientBuilder` so the host can add resilience. The named HIBP `HttpClient` is configured with `Timeout.InfiniteTimeSpan`, so `HibpPasswordScreeningOptions.Timeout` is the request timeout (including `Timeout.InfiniteTimeSpan`) rather than being silently capped by the `HttpClient` default 100-second timeout. For example, with `Microsoft.Extensions.Http.Resilience` (Polly v8):
 
 ```csharp
 builder.Services
@@ -143,6 +143,18 @@ builder.Services
 ```
 
 Set `HibpPasswordScreeningOptions.Timeout` higher than the resilience total timeout so the pipeline can retry before the service times out. If all attempts fail or time out, screening returns `NotVerified` and the Identity policy decides whether to allow, reject, or require a password change.
+
+Host resilience rejections can be mapped generically through `HibpPasswordScreeningOptions.ExceptionFailureReasonMapper` without referencing a specific resilience library. The callback receives the exception and returns a `PasswordScreeningFailureReasons` value to report `NotVerified` with that reason, or `null` to let the exception propagate. `TimeoutException` is mapped to `timeout` automatically. For example, with `Microsoft.Extensions.Http.Resilience` (Polly):
+
+```csharp
+options.ExceptionFailureReasonMapper = static exception => exception switch
+{
+    Polly.Timeout.TimeoutRejectedException => PasswordScreeningFailureReasons.Timeout,
+    Polly.RateLimiting.RateLimiterRejectedException => PasswordScreeningFailureReasons.RateLimited,
+    Polly.ExecutionRejectedException => PasswordScreeningFailureReasons.Unavailable,
+    _ => null
+};
+```
 
 ## Rate limiting and throttling
 
@@ -190,7 +202,7 @@ builder.Services
     });
 ```
 
-When rate limiting, retries, or timeouts eventually fail, screening returns `NotVerified` and the Identity policy decides whether to allow, reject, or require a password change.
+When rate limiting, retries, or timeouts eventually fail, screening returns `NotVerified` and the Identity policy decides whether to allow, reject, or require a password change. Configure `ExceptionFailureReasonMapper` to map host resilience exceptions to failure reasons such as `timeout`, `rate_limited`, or `unavailable`; see [HTTP resilience](#http-resilience) for an example.
 
 ## Optional response caching
 

@@ -174,6 +174,35 @@ public sealed class PasswordScreeningValidatorServiceCollectionExtensionsTests
     }
 
     [Fact]
+    public void AddPasswordScreeningValidator_AllowAndRequireChangeWithoutUserStateFailsStartupValidation()
+    {
+        var services = new ServiceCollection();
+        services.AddPasswordScreeningValidator<TestUser>(options =>
+            options.NotVerifiedBehavior = PasswordScreeningNotVerifiedBehavior.AllowAndRequireChange);
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+        var startupValidator = provider.GetRequiredService<IStartupValidator>();
+
+        var exception = Assert.Throws<OptionsValidationException>(
+            () => startupValidator.Validate());
+        Assert.Contains("IPasswordScreeningUserState", exception.Message);
+    }
+
+    [Fact]
+    public void AddPasswordScreeningValidator_AllowAndRequireChangeWithUserStatePassesStartupValidation()
+    {
+        var services = new ServiceCollection();
+        services.AddScoped<IPasswordScreeningUserState<TestUser>, TestUserState>();
+        services.AddPasswordScreeningValidator<TestUser>(options =>
+            options.NotVerifiedBehavior = PasswordScreeningNotVerifiedBehavior.AllowAndRequireChange);
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+        var startupValidator = provider.GetRequiredService<IStartupValidator>();
+
+        startupValidator.Validate();
+    }
+
+    [Fact]
     public void AddPasswordScreeningValidator_DoesNotRegisterDuplicateValidator()
     {
         var services = new ServiceCollection();

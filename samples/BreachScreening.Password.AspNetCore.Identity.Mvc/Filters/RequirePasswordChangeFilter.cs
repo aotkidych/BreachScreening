@@ -34,6 +34,7 @@ public sealed class RequirePasswordChangeFilter(UserManager<ApplicationUser> use
 
         return string.Equals(controller, "Account", StringComparison.OrdinalIgnoreCase)
             && (string.Equals(action, nameof(AccountController.ChangePassword), StringComparison.OrdinalIgnoreCase)
+                || string.Equals(action, nameof(AccountController.AddPassword), StringComparison.OrdinalIgnoreCase)
                 || string.Equals(action, nameof(AccountController.Logout), StringComparison.OrdinalIgnoreCase));
     }
 }

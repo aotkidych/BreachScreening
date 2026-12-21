@@ -3,7 +3,7 @@
 [![.NET CI](https://github.com/aotkidych/BreachScreening/actions/workflows/dotnet.yml/badge.svg)](https://github.com/aotkidych/BreachScreening/actions/workflows/dotnet.yml)
 [![NuGet](https://img.shields.io/nuget/v/BreachScreening.Password.svg?style=flat-square)](https://www.nuget.org/packages/BreachScreening.Password/)
 [![NuGet Downloads](https://img.shields.io/nuget/dt/BreachScreening.Password.svg?style=flat-square)](https://www.nuget.org/packages/BreachScreening.Password/)
-[![License](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square)](./LICENSE)
+[![License](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square)](https://github.com/aotkidych/BreachScreening/blob/main/LICENSE)
 
 BreachScreening is a .NET library for checking whether passwords appear in known data breaches. It provides a provider-agnostic core contract, a Have I Been Pwned (HIBP) Pwned Passwords provider using k-anonymity, optional FusionCache response caching, and an ASP.NET Core Identity `IPasswordValidator<TUser>` integration.
 
@@ -24,6 +24,7 @@ The HIBP provider uses the [Have I Been Pwned Pwned Passwords API](https://havei
 
 ```csharp
 using BreachScreening.Password;
+using BreachScreening.Password.AspNetCore.Identity;
 using BreachScreening.Password.Hibp;
 
 builder.Services.AddHibpPasswordScreening(options =>
@@ -62,7 +63,7 @@ Full technical documentation is located in [docs/TECHNICAL.md](https://github.co
 | `BreachScreening.Password.Hibp.Cache` | Optional FusionCache caching handler and cache metrics | [NuGet](https://www.nuget.org/packages/BreachScreening.Password.Hibp.Cache/) |
 | `BreachScreening.Password.AspNetCore.Identity` | ASP.NET Core Identity `IPasswordValidator<TUser>` integration and policies | [NuGet](https://www.nuget.org/packages/BreachScreening.Password.AspNetCore.Identity/) |
 
-The repository also contains a manual MVC sample in [samples/BreachScreening.Password.AspNetCore.Identity.Mvc](samples/BreachScreening.Password.AspNetCore.Identity.Mvc).
+The repository also contains a manual MVC sample in [samples/BreachScreening.Password.AspNetCore.Identity.Mvc](https://github.com/aotkidych/BreachScreening/tree/main/samples/BreachScreening.Password.AspNetCore.Identity.Mvc).
 
 ## Use-Cases
 
@@ -80,14 +81,14 @@ BreachScreening aims to provide a small, well-tested, provider-agnostic password
 
 Contributions, bug reports, and feature ideas are welcome. Before opening a pull request:
 
-- Check the repository layout and implementation invariants in [AGENTS.md](AGENTS.md).
+- Check the repository layout and implementation invariants in [AGENTS.md](https://github.com/aotkidych/BreachScreening/blob/main/AGENTS.md).
 - Run the local verification pipeline: `powershell -NoProfile -ExecutionPolicy Bypass -File .\eng\run-local-checks.ps1`.
 - Keep intentional public API changes in `PublicAPI.Unshipped.txt` and add tests for new behavior.
-- Follow the commit message convention described in [AGENTS.md](AGENTS.md).
+- Follow the commit message convention described in [AGENTS.md](https://github.com/aotkidych/BreachScreening/blob/main/AGENTS.md).
 
 ## Development
 
-BreachScreening targets .NET 10. The main solution is [BreachScreening.slnx](BreachScreening.slnx). From the repository root:
+BreachScreening targets .NET 10. The main solution is [BreachScreening.slnx](https://github.com/aotkidych/BreachScreening/blob/main/BreachScreening.slnx). From the repository root:
 
 ```powershell
 dotnet restore BreachScreening.slnx
@@ -99,4 +100,4 @@ See the [technical documentation](https://github.com/aotkidych/BreachScreening/b
 
 ## License
 
-BreachScreening is released under the MIT license. For more information see the [license file](./LICENSE).
+BreachScreening is released under the MIT license. For more information see the [license file](https://github.com/aotkidych/BreachScreening/blob/main/LICENSE).

@@ -1,3 +1,4 @@
+using BreachScreening.Password;
 using BreachScreening.Password.AspNetCore.Identity;
 using BreachScreening.Password.AspNetCore.Identity.Mvc.Data;
 using BreachScreening.Password.AspNetCore.Identity.Mvc.Filters;
@@ -11,6 +12,9 @@ using OpenTelemetry.Exporter;
 using OpenTelemetry.Logs;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
+using Polly;
+using Polly.RateLimiting;
+using Polly.Timeout;
 using ZiggyCreatures.Caching.Fusion;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -79,6 +83,13 @@ builder.Services
         options.Timeout = TimeSpan.FromSeconds(10);
         // Outbound token-bucket throttling for HIBP requests; defaults to enabled.
         builder.Configuration.GetSection("Hibp:RateLimiting").Bind(options.RateLimiting);
+        options.ExceptionFailureReasonMapper = static exception => exception switch
+        {
+            TimeoutRejectedException => PasswordScreeningFailureReasons.Timeout,
+            RateLimiterRejectedException => PasswordScreeningFailureReasons.RateLimited,
+            ExecutionRejectedException => PasswordScreeningFailureReasons.Unavailable,
+            _ => null
+        };
     })
     .AddStandardResilienceHandler(options =>
     {

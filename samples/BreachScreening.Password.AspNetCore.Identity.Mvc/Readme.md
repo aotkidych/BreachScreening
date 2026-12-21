@@ -10,7 +10,7 @@ dotnet run --project samples/BreachScreening.Password.AspNetCore.Identity.Mvc
 
 Open the URL shown in the console (default `http://localhost:5000`).
 
-The sample configures `Microsoft.Extensions.Http.Resilience` (Polly-based standard resilience handler) on the HIBP `HttpClient`: retries, per-attempt and total timeouts, circuit breaker, and rate limiter. The HIBP service timeout is set higher than the resilience total timeout so the pipeline controls retries and timeouts.
+The sample configures `Microsoft.Extensions.Http.Resilience` (Polly-based standard resilience handler) on the HIBP `HttpClient`: retries, per-attempt and total timeouts, circuit breaker, and rate limiter. The HIBP service timeout is set higher than the resilience total timeout so the pipeline controls retries and timeouts. It also demonstrates `ExceptionFailureReasonMapper`, mapping Polly rejection exceptions to `NotVerified` results (`timeout` for `TimeoutRejectedException`, `unavailable` for other `ExecutionRejectedException` types such as an open circuit breaker, and `rate_limited` for `RateLimiterRejectedException`).
 
 The library's built-in outbound token-bucket rate limiter is enabled and configured from the `Hibp:RateLimiting` section in `appsettings.json`:
 
@@ -67,8 +67,8 @@ When `Otel:CollectorEndpoint` is set, the sample exports both logs and metrics t
   - `password_screening.duration` — tags `algorithm`, `outcome`
   - `password_screening.not_verified` — tags `algorithm`, `reason`
 - Metrics from the meter named by `HibpRangeCacheDiagnostics.MeterName` (`BreachScreening.Password.Hibp.Cache`):
-  - `hibp_range_cache.requests` — tags `outcome` (`miss`, `revalidated`, `refreshed`, `not_cacheable`, `bypass`)
-  - `hibp_range_cache.bytes_saved` — response body bytes served from the cache on `revalidated`
+  - `hibp_range_cache.requests` — tags `outcome` (`hit`, `miss`, `revalidated`, `refreshed`, `stale`, `bypass`)
+  - `hibp_range_cache.bytes_saved` — response body bytes served from the cache on `hit`, `revalidated`, or `stale`
 - Built-in `System.Net.Http` meter (subscribed in `Program.cs`):
   - `http.client.request.duration` — standard HTTP client duration histogram; HIBP attempts carry `http.client.name` = `BreachScreening.Password.Hibp` (`HibpPasswordScreeningDiagnostics.HttpClientNameTag`) so they can be separated from other `HttpClient` instances
 - FusionCache metrics from its own meters, subscribed in `Program.cs` via `FusionCacheDiagnostics`:
@@ -92,6 +92,8 @@ dotnet test tests/BreachScreening.Password.AspNetCore.Identity.Mvc.Tests/BreachS
 They use `WebApplicationFactory<Program>` with AngleSharp to submit the real forms, cookies, and anti-forgery tokens. Each factory instance replaces `AppDbContext` with a fresh temporary SQLite file (`Pooling=False`) that is deleted on dispose, and replaces the named HIBP `HttpClient` primary handler with an in-memory stub, so tests never call the live HIBP API or touch `App_Data/sample.db`. `ConnectionStrings:DefaultConnection` can still be configured to point the manually-run sample at another SQLite database.
 
 ## Manual tests
+
+> **Demo-only behavior:** `ForgotPassword` reveals whether an email exists (`"User not found."`) and renders the password reset token directly on the page instead of delivering it out-of-band (for example, by email). This is intentional so the reset flow can be exercised manually without an email sender; do not copy these choices into production.
 
 Use `password` as the breached password. Use any unique 8+ character password as the safe password.
 

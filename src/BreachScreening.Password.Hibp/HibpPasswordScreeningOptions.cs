@@ -52,6 +52,14 @@ public sealed class HibpPasswordScreeningOptions
     /// </summary>
     public HibpRateLimitingOptions RateLimiting { get; set; } = new();
 
+    /// <summary>
+    /// Optional mapper for exceptions thrown by host HTTP handlers or resilience libraries.
+    /// Return a <see cref="PasswordScreeningFailureReasons"/> value to report
+    /// <see cref="PasswordScreeningStatus.NotVerified"/> with that reason, or
+    /// <see langword="null"/> to let the exception propagate.
+    /// </summary>
+    public Func<Exception, string?>? ExceptionFailureReasonMapper { get; set; }
+
     private static string CreateDefaultUserAgent()
     {
         var assembly = typeof(HibpPasswordScreeningOptions).Assembly;
