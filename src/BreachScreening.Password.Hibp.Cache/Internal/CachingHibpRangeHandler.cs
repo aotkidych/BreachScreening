@@ -42,6 +42,8 @@ internal sealed class CachingHibpRangeHandler : DelegatingHandler
             return await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
         }
 
+        // Key by canonical request URI (which carries only the HIBP range prefix, never the
+        // password or full hash) plus the Add-Padding value so padded/unpadded responses stay separate.
         string cacheKey = $"{_keyPrefix}{request.RequestUri.AbsoluteUri}|{GetAddPaddingValue(request)}";
 
         HibpRangeCacheEntry? cached = await _cache

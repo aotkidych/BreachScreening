@@ -65,7 +65,6 @@ internal sealed class PasswordScreeningValidator<TUser> : IPasswordValidator<TUs
         var result = await _screeningService
             .ScreenAsync(new PasswordScreeningContext(password))
             .ConfigureAwait(false);
-
         if (result.Status == PasswordScreeningStatus.NotVerified)
         {
             switch (_options.NotVerifiedBehavior)
