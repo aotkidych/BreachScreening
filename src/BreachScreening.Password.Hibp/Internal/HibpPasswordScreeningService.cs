@@ -79,7 +79,7 @@ internal sealed class HibpPasswordScreeningService : IPasswordScreeningService
                 .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, requestToken)
                 .ConfigureAwait(false);
 
-            if (response.Headers.Contains(HibpRateLimitingHandler.RateLimitedResponseHeader))
+            if (HibpRateLimitMarker.IsRateLimitedRequest(response))
             {
                 result = PasswordScreeningResult.NotVerified(PasswordScreeningFailureReasons.RateLimited);
             }

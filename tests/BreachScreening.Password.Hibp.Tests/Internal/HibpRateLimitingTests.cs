@@ -122,7 +122,8 @@ public sealed class HibpRateLimitingTests
 
         Assert.Equal(HttpStatusCode.OK, first.StatusCode);
         Assert.Equal(HttpStatusCode.TooManyRequests, second.StatusCode);
-        Assert.True(second.Headers.Contains(HibpRateLimitingHandler.RateLimitedResponseHeader));
+        Assert.True(second.Headers.Contains(HibpRateLimitMarker.HeaderName));
+        Assert.True(HibpRateLimitMarker.IsRateLimitedRequest(second));
     }
 
     [Fact]

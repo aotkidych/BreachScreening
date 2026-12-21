@@ -3,6 +3,7 @@ using System.Text;
 using BreachScreening.Password;
 using BreachScreening.Password.Hibp;
 using BreachScreening.Password.Hibp.Internal;
+using BreachScreening.Password.Hibp.Internal.RateLimiting;
 using BreachScreening.Password.Hibp.Tests.Internal;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -80,6 +81,50 @@ public sealed class RateLimitingPipelineIntegrationTests
             capture.LongMeasurements,
             measurement => measurement.Name == "password_screening.not_verified");
         Assert.Equal(PasswordScreeningFailureReasons.Unavailable, notVerified.Tags["reason"]);
+    }
+
+    [Fact]
+    public async Task ScreenAsync_DoesNotTreatMarkerHeaderAsRateLimited_WhenStatusIsNotTooManyRequests()
+    {
+        var handler = new StubHttpMessageHandler((_, _) =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+            response.Headers.TryAddWithoutValidation(
+                HibpRateLimitMarker.HeaderName,
+                "true");
+            return Task.FromResult(response);
+        });
+        await using ServiceProvider provider = CreateProvider(handler);
+        var service = provider.GetRequiredService<IPasswordScreeningService>();
+
+        PasswordScreeningResult result = await service.ScreenAsync(
+            new PasswordScreeningContext(Password));
+
+        Assert.Equal(PasswordScreeningStatus.NotVerified, result.Status);
+        Assert.Equal(PasswordScreeningFailureReasons.Unavailable, result.FailureReason);
+        Assert.Equal(1, handler.CallCount);
+    }
+
+    [Fact]
+    public async Task ScreenAsync_ReturnsUnavailable_WhenTooManyRequestsMarkerHasWrongValue()
+    {
+        var handler = new StubHttpMessageHandler((_, _) =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+            response.Headers.TryAddWithoutValidation(
+                HibpRateLimitMarker.HeaderName,
+                "false");
+            return Task.FromResult(response);
+        });
+        await using ServiceProvider provider = CreateProvider(handler);
+        var service = provider.GetRequiredService<IPasswordScreeningService>();
+
+        PasswordScreeningResult result = await service.ScreenAsync(
+            new PasswordScreeningContext(Password));
+
+        Assert.Equal(PasswordScreeningStatus.NotVerified, result.Status);
+        Assert.Equal(PasswordScreeningFailureReasons.Unavailable, result.FailureReason);
+        Assert.Equal(1, handler.CallCount);
     }
 
     [Fact]

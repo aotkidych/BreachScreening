@@ -10,6 +10,7 @@ internal sealed class HibpRangeSuffixMatcher
 
     // 1 MiB: real HIBP range responses are ~80-105 KB with padding, so this leaves ~10x headroom.
     // Keep in sync with CachingHibpRangeHandler.MaxResponseBodyBytes (same limit, measured in bytes).
+    // ResponseSizeLimitContractTests enforces equality.
     internal const int MaxResponseChars = 1024 * 1024;
 
     public async Task<PasswordScreeningResult> MatchAsync(Stream responseStream, string suffix, CancellationToken cancellationToken)

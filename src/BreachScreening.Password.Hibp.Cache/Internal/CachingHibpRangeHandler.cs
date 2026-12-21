@@ -9,6 +9,7 @@ internal sealed class CachingHibpRangeHandler : DelegatingHandler
 {
     // 1 MiB: real HIBP range responses are ~80-105 KB with padding, so this leaves ~10x headroom.
     // Keep in sync with HibpRangeSuffixMatcher.MaxResponseChars (same limit, measured in chars).
+    // ResponseSizeLimitContractTests enforces equality.
     internal const int MaxResponseBodyBytes = 1024 * 1024;
 
     private readonly IFusionCache _cache;
@@ -51,9 +52,7 @@ internal sealed class CachingHibpRangeHandler : DelegatingHandler
                 token: cancellationToken)
             .ConfigureAwait(false);
 
-        bool hasValidators = cached is not null
-            && (!string.IsNullOrEmpty(cached.ETag) || cached.LastModified is not null);
-
+        bool hasValidators = cached is not null && HasValidators(cached);
         if (cached is not null && !hasValidators)
         {
             // HIBP commonly returns no ETag/Last-Modified. Validator-less entries cannot be
@@ -68,11 +67,16 @@ internal sealed class CachingHibpRangeHandler : DelegatingHandler
 
             if (fresh is not null)
             {
-                _metrics?.Record(HibpRangeCacheOutcome.Hit, cached.Body.Length);
-                return new(HttpStatusCode.OK)
+                cached = fresh;
+                hasValidators = HasValidators(cached);
+                if (!hasValidators)
                 {
-                    Content = new ByteArrayContent(cached.Body)
-                };
+                    _metrics?.Record(HibpRangeCacheOutcome.Hit, cached.Body.Length);
+                    return new(HttpStatusCode.OK)
+                    {
+                        Content = new ByteArrayContent(cached.Body)
+                    };
+                }
             }
         }
 
@@ -126,6 +130,7 @@ internal sealed class CachingHibpRangeHandler : DelegatingHandler
             // A 304 confirms the cached body is still valid; re-save it so the freshness
             // and fail-safe retention windows restart from this revalidation.
             response.Dispose();
+
             await _cache.SetAsync(
                 cacheKey,
                 cached,
@@ -166,6 +171,7 @@ internal sealed class CachingHibpRangeHandler : DelegatingHandler
             using (var buffer = new MemoryStream())
             {
                 byte[] chunk = new byte[16 * 1024];
+
                 int total = 0;
                 int read;
                 while ((read = await contentStream
@@ -212,6 +218,9 @@ internal sealed class CachingHibpRangeHandler : DelegatingHandler
             response.Dispose();
         }
     }
+
+    private static bool HasValidators(HibpRangeCacheEntry entry) =>
+        !string.IsNullOrEmpty(entry.ETag) || entry.LastModified is not null;
 
     private static string GetAddPaddingValue(HttpRequestMessage request) =>
         request.Headers.TryGetValues(HibpHeaderNames.AddPadding, out IEnumerable<string>? values)

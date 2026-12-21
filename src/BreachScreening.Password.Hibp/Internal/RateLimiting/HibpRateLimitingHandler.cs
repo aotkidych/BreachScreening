@@ -1,4 +1,3 @@
-using System.Net;
 using System.Threading.RateLimiting;
 using Microsoft.Extensions.Logging;
 
@@ -8,8 +7,6 @@ internal sealed class HibpRateLimitingHandler(
     HibpOutboundRateLimiter limiter,
     ILogger<HibpRateLimitingHandler>? logger = null) : DelegatingHandler
 {
-    internal const string RateLimitedResponseHeader = "X-BreachScreening-Rate-Limited";
-
     protected override async Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request,
         CancellationToken cancellationToken)
@@ -30,9 +27,7 @@ internal sealed class HibpRateLimitingHandler(
             logger?.LogWarning(
                 "HIBP request was rejected by the outbound rate limiter.");
 
-            var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
-            response.Headers.TryAddWithoutValidation(RateLimitedResponseHeader, "true");
-            return response;
+            return HibpRateLimitMarker.CreateRejectedResponse();
         }
 
         return await base.SendAsync(request, cancellationToken).ConfigureAwait(false);

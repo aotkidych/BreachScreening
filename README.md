@@ -1,3 +1,5 @@
+![BreachScreening](https://raw.githubusercontent.com/aotkidych/BreachScreening/main/docs/header.svg)
+
 # BreachScreening
 
 [![.NET CI](https://github.com/aotkidych/BreachScreening/actions/workflows/dotnet.yml/badge.svg)](https://github.com/aotkidych/BreachScreening/actions/workflows/dotnet.yml)
