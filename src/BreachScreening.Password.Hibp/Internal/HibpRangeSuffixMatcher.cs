@@ -21,6 +21,7 @@ internal sealed class HibpRangeSuffixMatcher
         var body = new StringBuilder();
         char[] chunk = new char[4096];
         int read;
+        // Keep looping while characters were read and the body length is still below the max.
         while ((read = await reader.ReadAsync(chunk.AsMemory(), cancellationToken).ConfigureAwait(false)) > 0)
         {
             if (body.Length + read > MaxResponseChars)
@@ -31,6 +32,11 @@ internal sealed class HibpRangeSuffixMatcher
             body.Append(chunk, 0, read);
         }
 
+        return MatchBody(body, suffix);
+    }
+
+    private static PasswordScreeningResult MatchBody(StringBuilder body, string suffix)
+    {
         ReadOnlySpan<char> remaining = body.ToString().AsSpan();
         var foundValidEntry = false;
 
