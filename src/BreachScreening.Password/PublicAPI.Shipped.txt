@@ -1,0 +1,25 @@
+#nullable enable
+BreachScreening.Password.IPasswordScreeningService
+BreachScreening.Password.IPasswordScreeningService.ScreenAsync(BreachScreening.Password.PasswordScreeningContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<BreachScreening.Password.PasswordScreeningResult!>!
+BreachScreening.Password.PasswordScreeningContext
+BreachScreening.Password.PasswordScreeningContext.Password.get -> string!
+BreachScreening.Password.PasswordScreeningContext.PasswordScreeningContext(string! password) -> void
+BreachScreening.Password.PasswordScreeningFailureReasons
+BreachScreening.Password.PasswordScreeningResult
+BreachScreening.Password.PasswordScreeningResult.FailureReason.get -> string?
+BreachScreening.Password.PasswordScreeningResult.IsBreached.get -> bool
+BreachScreening.Password.PasswordScreeningResult.Occurrences.get -> int
+BreachScreening.Password.PasswordScreeningResult.Status.get -> BreachScreening.Password.PasswordScreeningStatus
+BreachScreening.Password.PasswordScreeningStatus
+BreachScreening.Password.PasswordScreeningStatus.Breached = 2 -> BreachScreening.Password.PasswordScreeningStatus
+BreachScreening.Password.PasswordScreeningStatus.NotBreached = 1 -> BreachScreening.Password.PasswordScreeningStatus
+BreachScreening.Password.PasswordScreeningStatus.NotVerified = 0 -> BreachScreening.Password.PasswordScreeningStatus
+const BreachScreening.Password.PasswordScreeningContext.MaxPasswordLength = 1024 -> int
+const BreachScreening.Password.PasswordScreeningFailureReasons.InvalidResponse = "invalid_response" -> string!
+const BreachScreening.Password.PasswordScreeningFailureReasons.RateLimited = "rate_limited" -> string!
+const BreachScreening.Password.PasswordScreeningFailureReasons.Timeout = "timeout" -> string!
+const BreachScreening.Password.PasswordScreeningFailureReasons.Unavailable = "unavailable" -> string!
+override BreachScreening.Password.PasswordScreeningContext.ToString() -> string!
+static BreachScreening.Password.PasswordScreeningResult.Breached(int occurrences) -> BreachScreening.Password.PasswordScreeningResult!
+static BreachScreening.Password.PasswordScreeningResult.NotBreached.get -> BreachScreening.Password.PasswordScreeningResult!
+static BreachScreening.Password.PasswordScreeningResult.NotVerified(string! failureReason) -> BreachScreening.Password.PasswordScreeningResult!

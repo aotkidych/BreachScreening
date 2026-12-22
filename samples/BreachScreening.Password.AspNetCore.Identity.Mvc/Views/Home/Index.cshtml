@@ -1,0 +1,29 @@
+@using BreachScreening.Password.AspNetCore.Identity.Mvc.Models
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<ApplicationUser> UserManager
+@{
+    ApplicationUser? user = await UserManager.GetUserAsync(User);
+    bool hasPassword = user is not null && await UserManager.HasPasswordAsync(user);
+}
+<!DOCTYPE html>
+<html>
+<head>
+    <title>BreachScreening MVC sample</title>
+</head>
+<body>
+    <h1>BreachScreening MVC sample</h1>
+    <p>Signed in as <strong>@user?.Email</strong></p>
+    @if (hasPassword)
+    {
+        <p><a href="/Account/ChangePassword">Change password</a></p>
+    }
+    else
+    {
+        <p>No password set. <a href="/Account/AddPassword">Add password</a></p>
+    }
+    <form method="post" action="/Account/Logout">
+        @Html.AntiForgeryToken()
+        <button type="submit">Logout</button>
+    </form>
+</body>
+</html>

@@ -1,0 +1,136 @@
+name: .NET CI
+
+on:
+  push:
+    branches: [ main, develop, 'release/**', 'feature/**' ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main, develop, 'release/**' ]
+
+permissions:
+  contents: read
+
+jobs:
+  build-test-pack:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore
+        run: dotnet restore BreachScreening.slnx
+
+      - name: Build
+        run: dotnet build BreachScreening.slnx --configuration Release --no-restore
+
+      - name: Test
+        run: dotnet test BreachScreening.slnx --configuration Release --no-build
+
+      - name: Trim and AOT analysis
+        run: dotnet publish eng/trim-analysis/BreachScreening.TrimAnalysis.csproj --configuration Release --runtime linux-x64 --self-contained true --output artifacts/trim
+
+      - name: Check vulnerable packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/vulnerabilities.json"
+          dotnet list BreachScreening.slnx package --vulnerable --include-transitive --no-restore --format json > "$report"
+          if ! jq -e 'type == "object"' "$report" > /dev/null; then
+            cat "$report"
+            echo "::error::Could not read the vulnerability report JSON."
+            exit 1
+          fi
+          if jq -e '[.. | objects | (.vulnerabilities? // empty) | .[]] | length > 0' "$report" > /dev/null; then
+            cat "$report"
+            echo "::error::Vulnerable NuGet packages were detected."
+            exit 1
+          fi
+
+      - name: Verify tag matches package version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(dotnet msbuild src/BreachScreening.Password/BreachScreening.Password.csproj -t:MinVer -getProperty:Version)"
+          expected="${GITHUB_REF_NAME#v}"
+          if [ "$version" != "$expected" ]; then
+            echo "::error::Tag '${GITHUB_REF_NAME}' does not match MinVer package version '${version}'."
+            exit 1
+          fi
+
+      - name: Pack
+        run: dotnet pack BreachScreening.slnx --configuration Release --no-build --output artifacts/packages
+
+      - name: Smoke test packages
+        shell: bash
+        working-directory: eng/package-smoke
+        run: |
+          set -euo pipefail
+          export BreachScreeningPackageVersion="$(dotnet msbuild ../../src/BreachScreening.Password/BreachScreening.Password.csproj -t:MinVer -getProperty:Version)"
+          export NUGET_PACKAGES="$RUNNER_TEMP/package-smoke-packages"
+          rm -rf "$NUGET_PACKAGES"
+          dotnet restore BreachScreening.PackageSmoke.slnx --configfile NuGet.config --no-cache
+          dotnet run --project BreachScreening.PackageSmoke.csproj --configuration Release --no-restore
+
+      - name: Upload NuGet packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nuget-packages
+          path: |
+            artifacts/packages/*.nupkg
+            artifacts/packages/*.snupkg
+          if-no-files-found: error
+
+  publish:
+    needs: build-test-pack
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    # Configure the 'production' environment with required reviewers and tag deployment
+    # restrictions for release approval. Trusted Publishing exchanges GitHub OIDC for a
+    # short-lived NuGet API key; only the NuGet.org username secret (NUGET_USER) is stored.
+    environment:
+      name: production
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nuget-packages
+          path: artifacts/packages
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: NuGet login (OIDC -> temporary API key)
+        id: nuget-login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        with:
+          # nuget.org profile name (not email); configure as repository/environment secret.
+          user: ${{ secrets.NUGET_USER }}
+
+      - name: Push packages to NuGet.org
+        shell: bash
+        env:
+          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${NUGET_API_KEY:-}" ]; then
+            echo "::error::NuGet trusted publishing did not return a temporary API key."
+            exit 1
+          fi
+          for package in artifacts/packages/*.nupkg; do
+            # .snupkg files next to each .nupkg are uploaded automatically as symbols.
+            dotnet nuget push "$package" \
+              --source https://api.nuget.org/v3/index.json \
+              --api-key "$NUGET_API_KEY" \
+              --skip-duplicate
+          done
