@@ -37,9 +37,8 @@
 
 ## CI and security workflows
 
-- `.github/workflows/dotnet.yml` is the PR/push gate: restore → Release build → Release test → Trim and AOT analysis → NuGet vulnerability JSON check → pack → package smoke. Actions must stay pinned to full commit SHAs with `# vX.Y.Z` comments.
+- `.github/workflows/build.yaml` is the PR/push gate: restore → Release build → Release test → Trim and AOT analysis → NuGet vulnerability JSON check → pack → package smoke; on `v*` tag pushes it verifies the tag matches MinVer and a dependent `publish` job using the protected `production` environment pushes `.nupkg` packages to NuGet.org using the `NUGET_API_KEY` secret. Actions must stay pinned to full commit SHAs with `# vX.Y.Z` comments.
 - `.github/workflows/semgrep.yml`: Semgrep CE scan with digest-pinned `semgrep/semgrep` image; `.github/workflows/live-tests.yml` and `.github/workflows/mutation.yml` (Stryker.NET 5.2.0, solution mode) are manual/weekly only. Do not run mutation testing as a PR gate.
-- `.github/workflows/publish.yml` runs on `v*` tag pushes: verifies the tag matches the MinVer version, rebuilds/tests/checks/packs/smoke-tests, then pushes `.nupkg` packages to NuGet.org using the `NUGET_API_KEY` repository secret.
 - CodeQL uses GitHub default setup (no repository workflow file); do not add an advanced CodeQL workflow alongside it without disabling default setup.
 - `.github/dependabot.yml` configures weekly GitHub Actions + NuGet updates with a 7-day cooldown.
 - While a workflow file is in solution items, no repo workflow runs `eng/run-local-checks.ps1` on PRs.

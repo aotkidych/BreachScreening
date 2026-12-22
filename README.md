@@ -2,7 +2,7 @@
 
 # BreachScreening
 
-[![.NET CI](https://github.com/aotkidych/BreachScreening/actions/workflows/dotnet.yml/badge.svg)](https://github.com/aotkidych/BreachScreening/actions/workflows/dotnet.yml)
+[![.NET CI](https://github.com/aotkidych/BreachScreening/actions/workflows/build.yaml/badge.svg)](https://github.com/aotkidych/BreachScreening/actions/workflows/build.yaml)
 [![NuGet](https://img.shields.io/nuget/v/BreachScreening.Password.svg?style=flat-square)](https://www.nuget.org/packages/BreachScreening.Password/)
 [![NuGet Downloads](https://img.shields.io/nuget/dt/BreachScreening.Password.svg?style=flat-square)](https://www.nuget.org/packages/BreachScreening.Password/)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square)](https://github.com/aotkidych/BreachScreening/blob/main/LICENSE)
