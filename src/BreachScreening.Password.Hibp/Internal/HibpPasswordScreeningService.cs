@@ -6,7 +6,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace BreachScreening.Password.Hibp.Internal;
 
-internal sealed class HibpPasswordScreeningService : IPasswordScreeningService
+internal sealed class HibpPasswordScreeningService : IPasswordScreeningProvider
 {
     private readonly HttpClient _httpClient;
     private readonly HibpPasswordScreeningOptions _options;

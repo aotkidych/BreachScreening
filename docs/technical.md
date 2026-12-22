@@ -6,14 +6,14 @@ The HIBP provider uses the [Have I Been Pwned Pwned Passwords API](https://havei
 
 ## Package architecture
 
-BreachScreening is split into four packages around a provider-agnostic core: the HIBP provider implements the core contract, the optional cache package adds an HTTP handler and FusionCache layer, and the Identity package integrates screening into `IPasswordValidator<TUser>`.
+BreachScreening is split into four packages around a provider-agnostic core: the HIBP provider implements `IPasswordScreeningProvider`, the core composes providers through `CompositePasswordScreeningService`, the optional cache package adds an HTTP handler and FusionCache layer, and the Identity package integrates screening into `IPasswordValidator<TUser>`.
 
 ```mermaid
 flowchart TB
     Identity["BreachScreening.Password.AspNetCore.Identity"]
     Cache["BreachScreening.Password.Hibp.Cache<br/>(optional)"]
     Hibp["BreachScreening.Password.Hibp"]
-    Core["BreachScreening.Password<br/>(core contracts)"]
+    Core["BreachScreening.Password<br/>(contracts and composition)"]
 
     Identity --> Core
     Hibp --> Core
@@ -22,8 +22,8 @@ flowchart TB
 
 | Package | Role | Depends on |
 |---|---|---|
-| `BreachScreening.Password` | Core contracts, context, result, failure reasons | — |
-| `BreachScreening.Password.Hibp` | HIBP provider, hashing, rate limiting, provider metrics | Core |
+| `BreachScreening.Password` | Core contracts, context, result, failure reasons, composite provider orchestration | `Microsoft.Extensions.DependencyInjection.Abstractions` |
+| `BreachScreening.Password.Hibp` | HIBP provider (`IPasswordScreeningProvider`), hashing, rate limiting, provider metrics | Core |
 | `BreachScreening.Password.Hibp.Cache` | Optional cache handler and cache metrics | Hibp, FusionCache |
 | `BreachScreening.Password.AspNetCore.Identity` | Identity password validator and policies | Core, `Microsoft.AspNetCore.App` |
 
@@ -50,6 +50,32 @@ services.AddHibpPasswordScreening(options =>
 var result = await screeningService.ScreenAsync(
     new PasswordScreeningContext(password));
 ```
+
+## Provider composition
+
+`IPasswordScreeningProvider` marks a screening implementation that can be combined with others. `CompositePasswordScreeningService` implements `IPasswordScreeningService` and injects `IEnumerable<IPasswordScreeningProvider>`, invoking providers in registration order:
+
+- The first provider that returns `Breached` short-circuits the pipeline and its result (including `Occurrences`) is returned.
+- If no provider reports a breach, the first `NotVerified` result is returned so the Identity `NotVerifiedBehavior` policy still applies.
+- If every provider reports `NotBreached`, the result is `NotBreached`.
+- Caller cancellation and provider exceptions propagate; at least one provider must be registered or construction throws `ArgumentException`.
+
+`AddHibpPasswordScreening` registers its implementation as `IPasswordScreeningProvider` and calls `AddPasswordScreening()`, which registers `CompositePasswordScreeningService` as `IPasswordScreeningService` via `TryAddTransient` (idempotent; it does not override an already-registered `IPasswordScreeningService`). Additional provider packages only need to register their implementation as `IPasswordScreeningProvider` and call `AddPasswordScreening()`:
+
+```csharp
+using BreachScreening.Password;
+
+// Example custom provider registration (e.g. a local wordlist provider package).
+services.AddSingleton<IPasswordScreeningProvider>(localProvider);
+services.AddHibpPasswordScreening(options =>
+{
+    options.BaseAddress = new Uri("https://api.pwnedpasswords.com/");
+    options.UserAgent = "MyApp/1.0";
+});
+services.AddPasswordScreening(); // optional/idempotent; also called by AddHibpPasswordScreening
+```
+
+Registration order controls short-circuiting: register a fast local provider before HIBP to avoid outbound requests for known local breaches, or after HIBP if HIBP should be queried first.
 
 Passwords are limited to `PasswordScreeningContext.MaxPasswordLength` characters (1,024). Longer values are rejected by `PasswordScreeningContext` with `ArgumentOutOfRangeException`; the Identity validator rejects them with error code `PasswordTooLong` without calling the screening service.
 

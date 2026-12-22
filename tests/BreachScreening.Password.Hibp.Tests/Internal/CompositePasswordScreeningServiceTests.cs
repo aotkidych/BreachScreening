@@ -1,0 +1,302 @@
+using System.Net;
+using System.Text;
+using BreachScreening.Password.Hibp;
+using BreachScreening.Password.Internal;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace BreachScreening.Password.Hibp.Tests.Internal;
+
+public sealed class CompositePasswordScreeningServiceTests
+{
+    private const string Password = "password";
+    private const string Sha1Suffix = "1E4C9B93F3F0682250B6CF8331B7EE68FD8";
+
+    [Fact]
+    public async Task ScreenAsync_ReturnsFirstBreachedResult_AndShortCircuitsLaterProviders()
+    {
+        var first = new StubProvider(PasswordScreeningResult.NotBreached);
+        var second = new StubProvider(PasswordScreeningResult.Breached(42));
+        var third = new StubProvider(PasswordScreeningResult.Breached(7));
+        var service = new CompositePasswordScreeningService([first, second, third]);
+
+        PasswordScreeningResult result = await service.ScreenAsync(
+            new PasswordScreeningContext(Password));
+
+        Assert.Equal(PasswordScreeningStatus.Breached, result.Status);
+        Assert.Equal(42, result.Occurrences);
+        Assert.Equal(1, first.CallCount);
+        Assert.Equal(1, second.CallCount);
+        Assert.Equal(0, third.CallCount);
+        Assert.Equal(Password, first.LastPassword);
+        Assert.Equal(Password, second.LastPassword);
+    }
+
+    [Fact]
+    public async Task ScreenAsync_ReturnsNotBreached_WhenAllProvidersReportNotBreached()
+    {
+        var first = new StubProvider(PasswordScreeningResult.NotBreached);
+        var second = new StubProvider(PasswordScreeningResult.NotBreached);
+        var service = new CompositePasswordScreeningService([first, second]);
+
+        PasswordScreeningResult result = await service.ScreenAsync(
+            new PasswordScreeningContext(Password));
+
+        Assert.Same(PasswordScreeningResult.NotBreached, result);
+        Assert.Equal(1, first.CallCount);
+        Assert.Equal(1, second.CallCount);
+    }
+
+    [Fact]
+    public async Task ScreenAsync_ReturnsFirstNotVerified_WhenNoProviderReportsBreach()
+    {
+        var first = new StubProvider(PasswordScreeningResult.NotBreached);
+        PasswordScreeningResult unavailable =
+            PasswordScreeningResult.NotVerified(PasswordScreeningFailureReasons.Unavailable);
+        PasswordScreeningResult timeout =
+            PasswordScreeningResult.NotVerified(PasswordScreeningFailureReasons.Timeout);
+        var second = new StubProvider(unavailable);
+        var third = new StubProvider(timeout);
+        var service = new CompositePasswordScreeningService([first, second, third]);
+
+        PasswordScreeningResult result = await service.ScreenAsync(
+            new PasswordScreeningContext(Password));
+
+        Assert.Same(unavailable, result);
+        Assert.Equal(1, first.CallCount);
+        Assert.Equal(1, second.CallCount);
+        Assert.Equal(1, third.CallCount);
+    }
+
+    [Fact]
+    public async Task ScreenAsync_ReturnsBreached_WhenProviderAfterNotVerifiedReportsBreach()
+    {
+        var first = new StubProvider(
+            PasswordScreeningResult.NotVerified(PasswordScreeningFailureReasons.Unavailable));
+        var second = new StubProvider(PasswordScreeningResult.Breached(3));
+        var service = new CompositePasswordScreeningService([first, second]);
+
+        PasswordScreeningResult result = await service.ScreenAsync(
+            new PasswordScreeningContext(Password));
+
+        Assert.Equal(PasswordScreeningStatus.Breached, result.Status);
+        Assert.Equal(3, result.Occurrences);
+        Assert.Equal(1, first.CallCount);
+        Assert.Equal(1, second.CallCount);
+    }
+
+    [Fact]
+    public async Task ScreenAsync_ThrowsOperationCanceledException_WithoutCallingProviders_WhenCanceled()
+    {
+        var provider = new StubProvider(PasswordScreeningResult.NotBreached);
+        var service = new CompositePasswordScreeningService([provider]);
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => service.ScreenAsync(new PasswordScreeningContext(Password), cts.Token));
+
+        Assert.Equal(0, provider.CallCount);
+    }
+
+    [Fact]
+    public async Task ScreenAsync_ThrowsArgumentNullException_WhenContextIsNull()
+    {
+        var service = new CompositePasswordScreeningService(
+            [new StubProvider(PasswordScreeningResult.NotBreached)]);
+
+        await Assert.ThrowsAsync<ArgumentNullException>(
+            () => service.ScreenAsync(null!));
+    }
+
+    [Fact]
+    public async Task ScreenAsync_PropagatesProviderException()
+    {
+        var provider = new ThrowingProvider();
+        var service = new CompositePasswordScreeningService([provider]);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => service.ScreenAsync(new PasswordScreeningContext(Password)));
+    }
+
+    [Fact]
+    public void Constructor_ThrowsArgumentNullException_WhenProvidersIsNull()
+    {
+        IEnumerable<IPasswordScreeningProvider>? providers = null;
+
+        Assert.Throws<ArgumentNullException>(
+            () => new CompositePasswordScreeningService(providers!));
+    }
+
+    [Fact]
+    public void Constructor_ThrowsArgumentException_WhenProvidersIsEmpty()
+    {
+        var exception = Assert.Throws<ArgumentException>(
+            () => new CompositePasswordScreeningService([]));
+
+        Assert.Equal("providers", exception.ParamName);
+        Assert.Contains("At least one password screening provider", exception.Message);
+    }
+
+    [Fact]
+    public void Constructor_ThrowsArgumentException_WhenProvidersContainsNull()
+    {
+        IPasswordScreeningProvider[] providers = [new StubProvider(PasswordScreeningResult.NotBreached), null!];
+
+        var exception = Assert.Throws<ArgumentException>(
+            () => new CompositePasswordScreeningService(providers));
+
+        Assert.Equal("providers", exception.ParamName);
+        Assert.Contains("must not be null", exception.Message);
+    }
+
+    [Fact]
+    public void AddPasswordScreening_RegistersCompositeServiceIdempotently()
+    {
+        var services = new ServiceCollection();
+
+        Assert.Same(services, services.AddPasswordScreening());
+        Assert.Same(services, services.AddPasswordScreening());
+
+        Assert.Single(
+            services,
+            descriptor => descriptor.ServiceType == typeof(IPasswordScreeningService));
+    }
+
+    [Fact]
+    public void AddPasswordScreening_ThrowsArgumentNullException_WhenServicesIsNull()
+    {
+        IServiceCollection? services = null;
+
+        Assert.Throws<ArgumentNullException>(() => services!.AddPasswordScreening());
+    }
+
+    [Fact]
+    public void AddPasswordScreening_ResolvesComposite_WhenProviderIsRegistered()
+    {
+        var services = new ServiceCollection();
+        var provider = new StubProvider(PasswordScreeningResult.NotBreached);
+        services.AddSingleton<IPasswordScreeningProvider>(provider);
+        services.AddPasswordScreening();
+
+        using ServiceProvider serviceProvider = services.BuildServiceProvider();
+        IPasswordScreeningService service =
+            serviceProvider.GetRequiredService<IPasswordScreeningService>();
+
+        Assert.IsType<CompositePasswordScreeningService>(service);
+    }
+
+    [Fact]
+    public async Task AddHibpPasswordScreening_RegistersHibpProviderAndCompositeService()
+    {
+        var handler = new StubHttpMessageHandler(
+            _ => new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent($"{Sha1Suffix}:1", Encoding.UTF8)
+            });
+        var services = new ServiceCollection();
+        services
+            .AddHibpPasswordScreening(options =>
+            {
+                options.BaseAddress = new Uri("https://api.pwnedpasswords.com/");
+                options.UserAgent = "MyApp/1.0";
+            })
+            .ConfigurePrimaryHttpMessageHandler(() => handler);
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+
+        Assert.IsType<CompositePasswordScreeningService>(
+            provider.GetRequiredService<IPasswordScreeningService>());
+        Assert.Single(provider.GetServices<IPasswordScreeningProvider>());
+
+        PasswordScreeningResult result = await provider
+            .GetRequiredService<IPasswordScreeningService>()
+            .ScreenAsync(new PasswordScreeningContext(Password));
+
+        Assert.Equal(PasswordScreeningStatus.Breached, result.Status);
+    }
+
+    [Fact]
+    public async Task AddHibpPasswordScreening_ComposesWithPreviouslyRegisteredProvider()
+    {
+        var handler = new StubHttpMessageHandler(
+            _ => new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent($"{Sha1Suffix}:1", Encoding.UTF8)
+            });
+        var localProvider = new StubProvider(PasswordScreeningResult.Breached(5));
+        var services = new ServiceCollection();
+        services.AddSingleton<IPasswordScreeningProvider>(localProvider);
+        services
+            .AddHibpPasswordScreening(options =>
+            {
+                options.BaseAddress = new Uri("https://api.pwnedpasswords.com/");
+                options.UserAgent = "MyApp/1.0";
+            })
+            .ConfigurePrimaryHttpMessageHandler(() => handler);
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        PasswordScreeningResult result = await provider
+            .GetRequiredService<IPasswordScreeningService>()
+            .ScreenAsync(new PasswordScreeningContext(Password));
+
+        Assert.Equal(PasswordScreeningStatus.Breached, result.Status);
+        Assert.Equal(5, result.Occurrences);
+        Assert.Equal(1, localProvider.CallCount);
+        Assert.Equal(0, handler.CallCount);
+    }
+
+    [Fact]
+    public void AddHibpPasswordScreening_DoesNotOverrideExistingPasswordScreeningService()
+    {
+        var existing = new StubProvider(PasswordScreeningResult.NotBreached);
+        var services = new ServiceCollection();
+        services.AddSingleton<IPasswordScreeningService>(existing);
+        services.AddHibpPasswordScreening(options =>
+        {
+            options.BaseAddress = new Uri("https://api.pwnedpasswords.com/");
+            options.UserAgent = "MyApp/1.0";
+        });
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+
+        Assert.Same(existing, provider.GetRequiredService<IPasswordScreeningService>());
+    }
+
+    private sealed class StubProvider(PasswordScreeningResult result) : IPasswordScreeningProvider
+    {
+        public int CallCount { get; private set; }
+
+        public string? LastPassword { get; private set; }
+
+        public Task<PasswordScreeningResult> ScreenAsync(
+            PasswordScreeningContext context,
+            CancellationToken cancellationToken = default)
+        {
+            CallCount++;
+            LastPassword = context.Password;
+            return Task.FromResult(result);
+        }
+    }
+
+    private sealed class ThrowingProvider : IPasswordScreeningProvider
+    {
+        public Task<PasswordScreeningResult> ScreenAsync(
+            PasswordScreeningContext context,
+            CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("Provider failed.");
+    }
+
+    private sealed class StubHttpMessageHandler(
+        Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
+    {
+        public int CallCount { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            CallCount++;
+            return Task.FromResult(respond(request));
+        }
+    }
+}

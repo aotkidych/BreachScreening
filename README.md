@@ -13,7 +13,7 @@ The HIBP provider uses the [Have I Been Pwned Pwned Passwords API](https://havei
 ## Key Features
 
 - **Privacy-preserving** — HIBP lookups use SHA-1 k-anonymity; only the first five hash characters leave the process.
-- **Provider-agnostic core** — the screening contract is independent of the breach data source.
+- **Provider-agnostic core** — the screening contract is independent of the breach data source; multiple `IPasswordScreeningProvider` implementations compose in order via `CompositePasswordScreeningService`.
 - **ASP.NET Core Identity integration** — validates new and changed passwords through `IPasswordValidator<TUser>`.
 - **Configurable unavailable policy** — fail open (`Allow`), fail closed (`Reject`), or allow with `AllowAndRequireChange`.
 - **Optional response caching** — FusionCache-based range caching with conditional revalidation and stale fallback.
@@ -42,6 +42,8 @@ PasswordScreeningResult result = await screeningService.ScreenAsync(
 
 With `AddPasswordScreeningValidator<TUser>()` registered, ASP.NET Core Identity screens passwords during registration, password changes, password resets, and other password validation flows automatically.
 
+`AddHibpPasswordScreening` registers the HIBP provider as an `IPasswordScreeningProvider` and ensures the default `IPasswordScreeningService` composite is available. Custom providers implement `IPasswordScreeningProvider`, register themselves in DI, and may call `AddPasswordScreening()` (idempotent); providers run in registration order with the first breach short-circuiting.
+
 ## Supported Platforms
 
 All packages target `net10.0`. `BreachScreening.Password.AspNetCore.Identity` also requires the `Microsoft.AspNetCore.App` framework reference.
@@ -61,8 +63,8 @@ Full technical documentation is located in [docs/technical.md](https://github.co
 
 | Package | Purpose | NuGet |
 |---|---|---|
-| `BreachScreening.Password` | Provider-agnostic contracts, context, results, and failure reasons | [NuGet](https://www.nuget.org/packages/BreachScreening.Password/) |
-| `BreachScreening.Password.Hibp` | HIBP Pwned Passwords provider using k-anonymity, rate limiting, and metrics | [NuGet](https://www.nuget.org/packages/BreachScreening.Password.Hibp/) |
+| `BreachScreening.Password` | Provider-agnostic contracts, context, results, failure reasons, and composite provider orchestration | [NuGet](https://www.nuget.org/packages/BreachScreening.Password/) |
+| `BreachScreening.Password.Hibp` | HIBP Pwned Passwords provider (`IPasswordScreeningProvider`) using k-anonymity, rate limiting, and metrics | [NuGet](https://www.nuget.org/packages/BreachScreening.Password.Hibp/) |
 | `BreachScreening.Password.Hibp.Cache` | Optional FusionCache caching handler and cache metrics | [NuGet](https://www.nuget.org/packages/BreachScreening.Password.Hibp.Cache/) |
 | `BreachScreening.Password.AspNetCore.Identity` | ASP.NET Core Identity `IPasswordValidator<TUser>` integration and policies | [NuGet](https://www.nuget.org/packages/BreachScreening.Password.AspNetCore.Identity/) |
 
