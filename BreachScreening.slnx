@@ -9,6 +9,7 @@
     <File Path=".github/workflows/dotnet.yml" />
     <File Path=".github/workflows/live-tests.yml" />
     <File Path=".github/workflows/mutation.yml" />
+    <File Path=".github/workflows/publish.yml" />
     <File Path=".github/workflows/semgrep.yml" />
   </Folder>
 
