@@ -1,0 +1,4 @@
+#nullable enable
+BreachScreening.Password.IPasswordScreeningProvider
+BreachScreening.Password.PasswordScreeningServiceCollectionExtensions
+static BreachScreening.Password.PasswordScreeningServiceCollectionExtensions.AddPasswordScreening(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!

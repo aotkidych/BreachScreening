@@ -1,0 +1,459 @@
+# BreachScreening
+
+BreachScreening is a .NET library for checking whether passwords appear in known data breaches. It provides a provider-agnostic core contract, an internal HIBP Pwned Passwords provider using k-anonymity, and an ASP.NET Core Identity `IPasswordValidator<TUser>` integration.
+
+The HIBP provider uses the [Have I Been Pwned Pwned Passwords API](https://haveibeenpwned.com/API/v3#PwnedPasswords). Password breach data is provided by [Have I Been Pwned](https://haveibeenpwned.com/); this project is not affiliated with or endorsed by Have I Been Pwned.
+
+## Package architecture
+
+BreachScreening is split into four packages around a provider-agnostic core: the HIBP provider implements `IPasswordScreeningProvider`, the core composes providers through `CompositePasswordScreeningService`, the optional cache package adds an HTTP handler and FusionCache layer, and the Identity package integrates screening into `IPasswordValidator<TUser>`.
+
+```mermaid
+flowchart TB
+    Identity["BreachScreening.Password.AspNetCore.Identity"]
+    Cache["BreachScreening.Password.Hibp.Cache<br/>(optional)"]
+    Hibp["BreachScreening.Password.Hibp"]
+    Core["BreachScreening.Password<br/>(contracts and composition)"]
+
+    Identity --> Core
+    Hibp --> Core
+    Cache -.-> Hibp
+```
+
+| Package | Role | Depends on |
+|---|---|---|
+| `BreachScreening.Password` | Core contracts, context, result, failure reasons, composite provider orchestration | `Microsoft.Extensions.DependencyInjection.Abstractions` |
+| `BreachScreening.Password.Hibp` | HIBP provider (`IPasswordScreeningProvider`), hashing, rate limiting, provider metrics | Core |
+| `BreachScreening.Password.Hibp.Cache` | Optional cache handler and cache metrics | Hibp, FusionCache |
+| `BreachScreening.Password.AspNetCore.Identity` | Identity password validator and policies | Core, `Microsoft.AspNetCore.App` |
+
+Only package-level dependencies are shown above.
+
+HIBP responses are automatically decompressed (gzip/deflate). If you replace the primary HTTP handler, keep `AutomaticDecompression` enabled.
+
+`BaseAddress` must use HTTPS. Plain HTTP exposes screening results to tampering: anyone on the network path can return a forged "not breached" response. For local tests or a trusted TLS-terminating proxy, opt in explicitly:
+
+```csharp
+options.BaseAddress = new Uri("http://localhost:8080/");
+options.AllowInsecureHttp = true;
+```
+
+Range responses are read with a 1 MiB cap; a larger response is reported as `NotVerified` with reason `invalid_response`. Lines longer than 128 characters are ignored, which bounds parsing of malformed or hostile payloads.
+
+```csharp
+services.AddHibpPasswordScreening(options =>
+{
+    options.BaseAddress = new Uri("https://api.pwnedpasswords.com/");
+    options.UserAgent = "MyApp/1.0";
+});
+
+var result = await screeningService.ScreenAsync(
+    new PasswordScreeningContext(password));
+```
+
+## Provider composition
+
+`IPasswordScreeningProvider` marks a screening implementation that can be combined with others. `CompositePasswordScreeningService` implements `IPasswordScreeningService` and injects `IEnumerable<IPasswordScreeningProvider>`, invoking providers in registration order:
+
+- The first provider that returns `Breached` short-circuits the pipeline and its result (including `Occurrences`) is returned.
+- If no provider reports a breach, the first `NotVerified` result is returned so the Identity `NotVerifiedBehavior` policy still applies.
+- If every provider reports `NotBreached`, the result is `NotBreached`.
+- Caller cancellation and provider exceptions propagate; at least one provider must be registered or construction throws `ArgumentException`.
+
+`AddHibpPasswordScreening` registers its implementation as `IPasswordScreeningProvider` and calls `AddPasswordScreening()`, which registers `CompositePasswordScreeningService` as `IPasswordScreeningService` via `TryAddTransient` (idempotent; it does not override an already-registered `IPasswordScreeningService`). Additional provider packages only need to register their implementation as `IPasswordScreeningProvider` and call `AddPasswordScreening()`:
+
+```csharp
+using BreachScreening.Password;
+
+// Example custom provider registration (e.g. a local wordlist provider package).
+services.AddSingleton<IPasswordScreeningProvider>(localProvider);
+services.AddHibpPasswordScreening(options =>
+{
+    options.BaseAddress = new Uri("https://api.pwnedpasswords.com/");
+    options.UserAgent = "MyApp/1.0";
+});
+services.AddPasswordScreening(); // optional/idempotent; also called by AddHibpPasswordScreening
+```
+
+Registration order controls short-circuiting: register a fast local provider before HIBP to avoid outbound requests for known local breaches, or after HIBP if HIBP should be queried first.
+
+Passwords are limited to `PasswordScreeningContext.MaxPasswordLength` characters (1,024). Longer values are rejected by `PasswordScreeningContext` with `ArgumentOutOfRangeException`; the Identity validator rejects them with error code `PasswordTooLong` without calling the screening service.
+
+```csharp
+services.AddPasswordScreeningValidator<ApplicationUser>();
+```
+
+By default, `NotVerified` (screening unavailable) is **fail-open** and allows the password. To fail closed instead:
+
+```csharp
+services.AddPasswordScreeningValidator<ApplicationUser>(options =>
+{
+    options.NotVerifiedBehavior = PasswordScreeningNotVerifiedBehavior.Reject;
+});
+```
+
+With `Reject`, unverified passwords fail with error code `PasswordScreeningUnavailable`. You can also bind the options from configuration with `services.Configure<PasswordScreeningValidatorOptions>(configuration.GetSection("BreachScreening:Identity"))`.
+
+To allow the password now but require a change later, register an `IPasswordScreeningUserState<TUser>` adapter:
+
+```csharp
+public sealed class ApplicationUser : IdentityUser
+{
+    public bool MustChangePassword { get; set; }
+}
+
+public sealed class ApplicationUserState : IPasswordScreeningUserState<ApplicationUser>
+{
+    public void SetChangeRequired(ApplicationUser user, bool required) =>
+        user.MustChangePassword = required;
+}
+
+services.AddScoped<IPasswordScreeningUserState<ApplicationUser>, ApplicationUserState>();
+
+services.AddPasswordScreeningValidator<ApplicationUser>(options =>
+{
+    options.NotVerifiedBehavior = PasswordScreeningNotVerifiedBehavior.AllowAndRequireChange;
+});
+```
+
+With `AllowAndRequireChange`, `NotVerified` calls `SetChangeRequired(user, true)` on the adapter and returns success; a later verified `NotBreached` password validation calls `SetChangeRequired(user, false)`. Enforcing the flag (for example redirecting signed-in users to a change-password page) is left to the host. Use a custom adapter for stock `IdentityUser` or any other state mechanism (claims, separate table, etc.).
+
+## Metrics
+
+The HIBP provider emits metrics on the `HibpPasswordScreeningDiagnostics.MeterName` meter (`BreachScreening.Password.Hibp`). Metrics are collected only when you subscribe to the meter; there is no library-level enable switch:
+
+- `password_screening.requests` — counter, tags `algorithm`, `outcome`
+- `password_screening.duration` — histogram in seconds, tags `algorithm`, `outcome`
+- `password_screening.not_verified` — counter, tags `algorithm`, `reason` (`timeout`, `unavailable`, `invalid_response`, `rate_limited`)
+
+When the optional cache package is registered, it also emits `hibp_range_cache.*` metrics on its own meter `HibpRangeCacheDiagnostics.MeterName` (`BreachScreening.Password.Hibp.Cache`); subscribe to that meter separately (see [Cache metrics](#cache-metrics)).
+
+Subscribe with OpenTelemetry:
+
+```csharp
+using BreachScreening.Password.Hibp;
+
+builder.Services.AddOpenTelemetry()
+    .WithMetrics(metrics => metrics
+        .AddMeter(HibpPasswordScreeningDiagnostics.MeterName)
+        .AddOtlpExporter());
+```
+
+### HTTP client metrics
+
+`AddHibpPasswordScreening` uses a named `HttpClient` (`HibpPasswordScreeningServiceCollectionExtensions.HttpClientName`, `BreachScreening.Password.Hibp`) with a `SocketsHttpHandler`. Its requests emit the standard .NET `System.Net.Http` metrics (`http.client.request.duration`, `http.client.active_requests`, and connection metrics), separate from `HibpPasswordScreeningDiagnostics.MeterName`. All named `HttpClient` instances share the `System.Net.Http` meter. Subscribe to it explicitly and filter on the `http.client.name` tag that the library adds to `http.client.request.duration` measurements:
+
+```csharp
+builder.Services.AddOpenTelemetry()
+    .WithMetrics(metrics => metrics
+        .AddMeter("System.Net.Http")
+        .AddOtlpExporter());
+```
+
+The library adds the tag using `HttpMetricsEnrichmentContext` on each request attempt (including retries) with the value `HibpPasswordScreeningServiceCollectionExtensions.HttpClientName` (`BreachScreening.Password.Hibp`); the tag name is exposed as `HibpPasswordScreeningDiagnostics.HttpClientNameTag`. Filter on that tag in your collector or metrics backend to isolate HIBP requests from other `HttpClient` instances. Only `http.client.request.duration` supports enrichment; the other `System.Net.Http` instruments carry no client-name tag.
+
+## Logging
+
+The library logs through `ILogger<T>` when the host configures logging and falls back to `NullLogger<T>` when it does not. Control output with standard log category filters. Because it uses standard `ILogger<T>` categories, OpenTelemetry logging exporters collect the logs automatically when configured by the host.
+
+```json
+{
+  "Logging": {
+    "LogLevel": {
+      "Default": "Information",
+      "BreachScreening": "Information",
+      "BreachScreening.Password.Hibp.Internal.HibpPasswordScreeningService": "Debug"
+    }
+  }
+}
+```
+
+- `None` disables library logs.
+- `Warning` logs only failures and fail-open warnings.
+- `Information` also logs breached-password rejections.
+- `Debug` adds successful HIBP screening completion logs.
+
+## HTTP resilience
+
+The library does not reference Polly; `AddHibpPasswordScreening` returns `IHttpClientBuilder` so the host can add resilience. The named HIBP `HttpClient` is configured with `Timeout.InfiniteTimeSpan`, so `HibpPasswordScreeningOptions.Timeout` is the request timeout (including `Timeout.InfiniteTimeSpan`) rather than being silently capped by the `HttpClient` default 100-second timeout. For example, with `Microsoft.Extensions.Http.Resilience` (Polly v8):
+
+```csharp
+builder.Services
+    .AddHibpPasswordScreening(options =>
+    {
+        options.BaseAddress = new Uri("https://api.pwnedpasswords.com/");
+        options.UserAgent = "MyApp/1.0";
+        options.Timeout = TimeSpan.FromSeconds(10);
+    })
+    .AddStandardResilienceHandler(options =>
+    {
+        options.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(6);
+        options.AttemptTimeout.Timeout = TimeSpan.FromSeconds(2);
+        options.Retry.MaxRetryAttempts = 2;
+    });
+```
+
+Set `HibpPasswordScreeningOptions.Timeout` higher than the resilience total timeout so the pipeline can retry before the service times out. If all attempts fail or time out, screening returns `NotVerified` and the Identity policy decides whether to allow, reject, or require a password change.
+
+Host resilience rejections can be mapped generically through `HibpPasswordScreeningOptions.ExceptionFailureReasonMapper` without referencing a specific resilience library. The callback receives the exception and returns a `PasswordScreeningFailureReasons` value to report `NotVerified` with that reason, or `null` to let the exception propagate. `TimeoutException` is mapped to `timeout` automatically. For example, with `Microsoft.Extensions.Http.Resilience` (Polly):
+
+```csharp
+options.ExceptionFailureReasonMapper = static exception => exception switch
+{
+    Polly.Timeout.TimeoutRejectedException => PasswordScreeningFailureReasons.Timeout,
+    Polly.RateLimiting.RateLimiterRejectedException => PasswordScreeningFailureReasons.RateLimited,
+    Polly.ExecutionRejectedException => PasswordScreeningFailureReasons.Unavailable,
+    _ => null
+};
+```
+
+**Interaction with cache stale fallback:** the HIBP range cache only serves a retained stale body on `HttpRequestException` raised by the underlying transport request. Resilience-pipeline rejections such as Polly `TimeoutRejectedException`, `RateLimiterRejectedException`, and `ExecutionRejectedException` (including an open circuit breaker's `BrokenCircuitException`) are not treated as stale fallback; they reach `ExceptionFailureReasonMapper` and become `NotVerified` with the mapped reason. Fresh cache hits still bypass the resilience pipeline. Do not assume a retained cache entry will mask an open circuit breaker or a resilience timeout.
+
+## Rate limiting and throttling
+
+The HIBP provider includes an opt-out outbound token-bucket rate limiter for HIBP requests. It is enabled by default with configurable defaults:
+
+```csharp
+using System.Threading.RateLimiting;
+
+builder.Services
+    .AddHibpPasswordScreening(options =>
+    {
+        options.BaseAddress = new Uri("https://api.pwnedpasswords.com/");
+        options.UserAgent = "MyApp/1.0";
+        options.Timeout = TimeSpan.FromSeconds(10);
+
+        // Defaults shown; override or disable as needed.
+        options.RateLimiting.Enabled = true;
+        options.RateLimiting.TokenLimit = 10;
+        options.RateLimiting.TokensPerPeriod = 5;
+        options.RateLimiting.ReplenishmentPeriod = TimeSpan.FromSeconds(1);
+        options.RateLimiting.QueueLimit = 20;
+        options.RateLimiting.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
+    });
+```
+
+Each outbound HIBP request consumes one token. Up to `QueueLimit` requests wait for a token; additional requests are rejected with `429 Too Many Requests`, which the screening service reports as `NotVerified` with failure reason `PasswordScreeningFailureReasons.RateLimited` (`rate_limited`). The limiter is process-wide per application instance. Set `options.RateLimiting.Enabled = false` to disable it.
+
+With the defaults, the bucket refills `5` tokens per second, giving a sustained throughput of `5` outbound requests/second (`~300/minute`) plus an initial burst of up to `10` tokens (`~310` requests in a saturated first minute). The `20` queue slots only buffer waiting requests; they do not increase throughput. This is per application instance: fresh cache hits consume no tokens, while retries and cache misses/refetches consume additional tokens.
+
+Hosts should also rate-limit password attempts at the application boundary (for example, login, registration, and password-change endpoints per IP or user), especially when no user identity exists yet. Optional response caching stores successful range responses: entries with `ETag`/`Last-Modified` are revalidated with conditional requests (`If-None-Match` / `If-Modified-Since` and `304 Not Modified`), while fresh entries without validators are served directly for `Duration` and then refetched. The cache handler runs before the outbound rate limiter and host resilience handlers, so fresh cache hits do not consume a rate-limit lease or trigger retries. Each application instance also keeps its own in-memory cache by default; when running multiple instances, configure a shared FusionCache distributed cache or apply rate limits so outbound HIBP traffic does not multiply.
+
+Retries and timeouts remain host-configured through the returned `IHttpClientBuilder`. With `Microsoft.Extensions.Http.Resilience`:
+
+```csharp
+builder.Services
+    .AddHibpPasswordScreening(options =>
+    {
+        options.BaseAddress = new Uri("https://api.pwnedpasswords.com/");
+        options.UserAgent = "MyApp/1.0";
+        options.Timeout = TimeSpan.FromSeconds(10);
+    })
+    .AddStandardResilienceHandler(options =>
+    {
+        options.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(6);
+        options.AttemptTimeout.Timeout = TimeSpan.FromSeconds(2);
+        options.Retry.MaxRetryAttempts = 2;
+    });
+```
+
+When rate limiting, retries, or timeouts eventually fail, screening returns `NotVerified` and the Identity policy decides whether to allow, reject, or require a password change. Configure `ExceptionFailureReasonMapper` to map host resilience exceptions to failure reasons such as `timeout`, `rate_limited`, or `unavailable`; see [HTTP resilience](#http-resilience) for an example.
+
+## Optional response caching
+
+Reference `BreachScreening.Password.Hibp.Cache` and register FusionCache support:
+
+```csharp
+services.AddHibpRangeCache(options =>
+{
+    configuration
+        .GetSection(HibpRangeCacheOptions.SectionName)
+        .Bind(options);
+});
+```
+
+By default this binds the `Hibp:RangeCache` section:
+
+```json
+"Hibp": {
+  "RangeCache": {
+    "KeyPrefix": "BreachScreening.Password.Hibp:range:",
+    "MaxEntries": 1024,
+    "Duration": "2.00:00:00",
+    "FailSafeMaxDuration": "7.00:00:00"
+  }
+}
+```
+
+`HibpRangeCacheOptions` defaults to `SectionName = "Hibp:RangeCache"`, `CacheName = "BreachScreening.Password.Hibp.RangeCache"`, `KeyPrefix = "BreachScreening.Password.Hibp:range:"`, `MaxEntries = 1024`, `Duration = 48h`, and `FailSafeMaxDuration = 7d`. `AddHibpRangeCache` returns `IFusionCacheBuilder`, so additional FusionCache configuration can be chained with any `IFusionCacheBuilder` extension. `SectionName` and `CacheName` are constants; the configurable options, defaults, and validation limits are:
+
+| Option | Default | Min | Max |
+|---|---|---|---|
+| `KeyPrefix` | `"BreachScreening.Password.Hibp:range:"` | Non-empty, non-whitespace string | No fixed limit |
+| `MaxEntries` | `1024` | `1` | `1,000,000` |
+| `Duration` | `48` hours | `> 0` (positive) | `365` days |
+| `FailSafeMaxDuration` | `7` days | `>= Duration` | `365` days |
+
+Invalid option values fail startup with `OptionsValidationException`.
+
+The library uses a dedicated `MemoryCache` instance and a dedicated named FusionCache (`HibpRangeCacheOptions.CacheName`); it does not modify the host's `IMemoryCache`/`MemoryCacheOptions` or default `IFusionCache`. With `Size = 1` per cached range entry, `MaxEntries` limits the number of cached range entries in that dedicated cache. When the cache is full, `MemoryCache` compacts and evicts existing entries using its normal eviction rules rather than failing the write. A later request for an evicted range misses the cache, performs an unconditional HIBP GET, and repopulates the entry. If traffic spans more than the configured entry limit, cache churn reduces hit effectiveness and increases full range downloads.
+
+### Distributed cache (L2)
+
+FusionCache supports a distributed second-level cache (L2). The cache package does not reference a specific distributed cache provider or serializer and `HibpRangeCacheOptions` has no distributed cache settings. Instead, register an `IDistributedCache` in the host (for example Redis via `Microsoft.Extensions.Caching.StackExchangeRedis`), add a FusionCache serializer (for example `ZiggyCreatures.FusionCache.Serialization.SystemTextJson`, matching the FusionCache version), and chain `.WithDistributedCache(...)` on the `IFusionCacheBuilder` returned by `AddHibpRangeCache`:
+
+```csharp
+using Microsoft.Extensions.Caching.Distributed;
+using ZiggyCreatures.Caching.Fusion.Serialization.SystemTextJson;
+
+builder.Services.AddStackExchangeRedisCache(options =>
+{
+    options.Configuration = builder.Configuration.GetConnectionString("Redis");
+    options.InstanceName = builder.Configuration["Redis:InstanceName"];
+});
+
+builder.Services
+    .AddHibpRangeCache(options =>
+    {
+        builder.Configuration
+            .GetSection(HibpRangeCacheOptions.SectionName)
+            .Bind(options);
+    })
+    .WithDistributedCache(
+        provider => provider.GetRequiredService<IDistributedCache>(),
+        new FusionCacheSystemTextJsonSerializer());
+```
+
+Example configuration:
+
+```json
+{
+  "ConnectionStrings": {
+    "Redis": "localhost:6379,abortConnect=false"
+  },
+  "Redis": {
+    "InstanceName": "BreachScreening:"
+  },
+  "Hibp": {
+    "RangeCache": {
+      "KeyPrefix": "BreachScreening.Password.Hibp:range:",
+      "MaxEntries": 1024,
+      "Duration": "2.00:00:00",
+      "FailSafeMaxDuration": "7.00:00:00"
+    }
+  }
+}
+```
+
+Keep production connection strings and credentials out of committed `appsettings.json` files. No library changes are needed to use a distributed cache; the existing cache handler stores and reads the same `HibpRangeCacheEntry` values (`Body`, `ETag`, `Last-Modified`) through FusionCache's L2 layer. Note that:
+
+- `MaxEntries` limits only the local in-memory cache; Redis memory is governed by the host's Redis `maxmemory`/eviction policy and FusionCache entry lifetimes. Size Redis for the cached response bodies (roughly `69–105 KB` per entry with `Add-Padding: true`, or about `80 KB` for the recorded SHA-1 fixture).
+- FusionCache stores L2 entries under the handler's cache key, which already includes `Hibp:RangeCache:KeyPrefix` and the `Add-Padding` value. Use a unique Redis `InstanceName` and/or `KeyPrefix` when sharing a Redis instance with other caches or applications.
+- Without a backplane, updates and refreshes are not proactively propagated to other nodes' in-memory caches; add a FusionCache backplane (for example `ZiggyCreatures.FusionCache.Backplane.StackExchangeRedis`) if cross-node invalidation is required. A backplane does not provide distributed locking; concurrent misses on different nodes can still make separate HIBP requests.
+- All nodes sharing the distributed cache must be able to deserialize the same serialized `HibpRangeCacheEntry` shape. When changing the entry schema incompatibly during a rolling deployment, roll the `KeyPrefix` or Redis `InstanceName` to a new versioned value and let old keys expire.
+- Startup validation covers `HibpRangeCacheOptions` only, not the distributed cache connection. Validate Redis connectivity with a health check or startup probe if needed.
+- If OpenTelemetry is subscribed, also add `FusionCacheDiagnostics.MeterNameDistributedLevel` (and `MeterNameBackplane` when using a backplane) to the `AddMeter` list to collect L2 and backplane metrics.
+
+### Is caching worth it?
+
+The range cache only helps when the same 5-character SHA-1 prefix is screened again within `Duration`; there are 1,048,576 possible prefixes, so hit rates depend heavily on password distribution and traffic volume. The default `Duration` is 48 hours; shorter values improve breach-data freshness, while longer values mainly help low-volume/skewed workloads and proportionally widen the distributed working set. Simulated 48-hour outcomes:
+
+- **Random/strong passwords (uniform prefixes):** L1 hit rates stay around `0.1%` at up to `100,000` validations/day, saving roughly `16 MB` per 48 hours at `100,000/day` (against `~16.4 GB` of HIBP traffic, assuming `~80 KB` per response). The default 1,024-entry in-memory cache (~80 MB with padding) mostly holds one-time prefixes.
+- **Skewed/human-chosen passwords:** simulated L1 hit rates are roughly `37–43%` (up to ~39% at `1,000/day` and ~43% at `100,000/day`), with L2 adding more hits at higher volume. Savings range from tens of MB per 48 hours at low volume to several GB at high volume (e.g. `~7 GB` saved at `100,000/day`).
+- **Common/top passwords:** this is the best case. They cluster on a small set of prefixes, so repeated attempts keep those ranges hot in L1 and serve hits without HIBP calls (simulated bot-style traffic: `~85–90%` L1 hits). The cache stores only prefix-keyed HIBP range responses, never plaintext passwords, and the same response serves every password sharing that prefix (results are unchanged). In contrast, floods of unique passwords create cold entries, churn L1, and write-amplify L2.
+- **Distributed L2 trade-off:** every unique miss writes the full response body to the distributed cache. For random traffic at `100,000` validations/day, that is roughly `15 GB` written to Redis per 48 hours to save only `~1.5 GB` of HIBP traffic; L2 is worthwhile mainly with many instances sharing traffic or a high collective hit rate. `MaxEntries` bounds only L1.
+- **Operational note:** HIBP Pwned Passwords is free and requires no API key, so caching primarily saves latency/bandwidth and smooths bursts. Stale fallback only covers prefixes already cached (a fresh "not breached" range may be up to `Duration` old), and responses with `ETag`/`Last-Modified` still make a conditional HTTP request (`304` saves body bytes, not the request).
+
+For typical signup/change-password traffic (thousands per day with strong passwords), caching is optional. Measure `hibp_range_cache.requests` outcomes and `hibp_range_cache.bytes_saved` before relying on it or adding a distributed cache.
+
+### Cache memory estimate
+
+`MaxEntries` limits entry count, not bytes. Each entry stores the raw HIBP response body (`byte[]`) plus `ETag`, `Last-Modified`, cache key, and FusionCache/MemoryCache metadata (roughly `0.5–1 KB` overhead per entry). Recorded HIBP range fixtures are roughly `82 KB` for padded SHA-1 (2,086 lines), `78 KB` for unpadded SHA-1, and `69 KB` for padded NTLM; real responses vary by prefix and padding, roughly `69–105 KB` in practice. Approximate body memory is therefore:
+
+```text
+approx memory ≈ MaxEntries × (response body bytes + ~0.5–1 KB metadata)
+```
+
+| `MaxEntries` | Setting | Padded response (~80 KB/entry) |
+|---|---|---|
+| `1` | Min | ~80 KB |
+| `1024` | Default | ~80 MB |
+| `1,000,000` | Max | ~80 GB |
+
+Add roughly `0.5–1 MB` of metadata at the default `1024` entries (about `0.5–1 GB` at the `1,000,000` maximum). With `Add-Padding` enabled (the default), bodies are larger and more uniform; `1,000,000` entries is a validation ceiling, not a recommended production value. For memory-constrained hosts, keep `MaxEntries` low or use a byte-based cache sizing strategy instead of entry count.
+
+The cache package adds a caching `DelegatingHandler` to the named HIBP `HttpClient` (`HibpPasswordScreeningServiceCollectionExtensions.HttpClientName`). The handler caches successful range responses keyed by request URI and the `Add-Padding` header. Cached entries with `ETag` / `Last-Modified` values are conditionally revalidated on each request (`If-None-Match` / `If-Modified-Since`); a `304 Not Modified` response becomes a synthetic `200 OK` using the cached body and restarts the entry's freshness window. HIBP range responses commonly omit validators, so responses without `ETag` / `Last-Modified` are also cached and served directly from memory while fresh (`Duration`), then fetched again once stale. The cache handler is ordered before the rate limiter and host resilience handlers so fresh cache hits skip them; registration order relative to `AddHibpPasswordScreening` does not matter.
+
+Entries are retained for up to `FailSafeMaxDuration` even after they become stale at `Duration`, so the handler can serve the last cached body when HIBP is unreachable (`HttpRequestException`). In that case the cached entry is left untouched and the next request still attempts to fetch or revalidate it. With no cached entry the exception propagates, and the provider reports `NotVerified` with reason `Unavailable`. Timeouts, caller cancellation, non-success HTTP responses, oversized bodies, and host resilience rejections (`TimeoutRejectedException`, `RateLimiterRejectedException`, `ExecutionRejectedException` such as an open circuit breaker) are not treated as stale-fallback cases; host resilience rejections flow through `ExceptionFailureReasonMapper` instead.
+
+Response bodies are buffered with a 1 MiB cap, enforced while reading (so oversized `Content-Length` headers are rejected immediately and compressed responses are capped after decompression). A response exceeding the cap is not cached, and the provider reports it as `NotVerified` with reason `Unavailable`.
+
+### Cache metrics
+
+When `AddHibpRangeCache` is registered, the handler emits two counters on `HibpRangeCacheDiagnostics.MeterName` (`BreachScreening.Password.Hibp.Cache`). The cache package has its own meter, separate from `BreachScreening.Password.Hibp`, so add it to your OpenTelemetry subscription (if you do not subscribe, no listener is attached and the instruments are disabled with negligible overhead):
+
+```csharp
+using BreachScreening.Password.Hibp.Cache;
+
+builder.Services.AddOpenTelemetry()
+    .WithMetrics(metrics => metrics
+        .AddMeter(HibpRangeCacheDiagnostics.MeterName)
+        .AddOtlpExporter());
+```
+
+- `hibp_range_cache.requests` — counter, unit `{request}`, tag `outcome`:
+  - `hit` — fresh cached entry without validators served directly from memory without an HTTP request
+  - `revalidated` — cached entry with validators sent as a conditional request, HIBP returned `304 Not Modified`, body served from the cache
+  - `refreshed` — cached entry present, HIBP returned a new `200` body (entry replaced; validators may or may not be present)
+  - `miss` — no cached entry, `200` body cached (with or without validators)
+  - `stale` — request failed with a network error (`HttpRequestException`), cached body served instead (entry left untouched)
+  - `bypass` — non-GET or null-URI request, non-success response, or `304` without a cached entry or validators
+- `hibp_range_cache.bytes_saved` — counter, unit `By`, response body bytes served from the cache on `hit`, `revalidated`, or `stale` instead of downloaded
+
+Each completed request records exactly one `requests` outcome (`bytes_saved` only on `hit`, `revalidated`, and `stale`). Fresh validator-less entries are served without an outbound HTTP request; entries with validators still send a conditional request, where `revalidated` saves response body bandwidth rather than an outbound request. Use the `hit`/`revalidated` ratios to tune `Duration`, and compare `miss` with FusionCache's own `fusioncache.memory.evict` (meter `ZiggyCreatures.Caching.Fusion.Memory`, tag `fusioncache.cache.name`) to tune `MaxEntries`. FusionCache also emits its own metrics for cache storage efficiency. Subscribe to its meters explicitly in your OpenTelemetry `AddMeter` call, because `AddHibpRangeCache` does not add them for you:
+
+- `FusionCacheDiagnostics.MeterName` (`ZiggyCreatures.Caching.Fusion`) — high-level operations: `fusioncache.cache.get_or_default`, `fusioncache.cache.hit`, `fusioncache.cache.miss`, `fusioncache.cache.set`
+- `FusionCacheDiagnostics.MeterNameMemoryLevel` (`ZiggyCreatures.Caching.Fusion.Memory`) — memory level: `fusioncache.memory.hit`, `fusioncache.memory.miss`, `fusioncache.memory.evict`
+- Add `FusionCacheDiagnostics.MeterNameDistributedLevel` / `FusionCacheDiagnostics.MeterNameBackplane` if you configure a distributed cache (L2) or backplane (see [Distributed cache (L2)](#distributed-cache-l2))
+
+Filter by the `fusioncache.cache.name` tag (`BreachScreening.Password.Hibp.RangeCache` for the HIBP range cache) to exclude other FusionCache instances in the host. FusionCache's metrics are emitted only when its meters are subscribed; there is no separate FusionCache enable option. The `ZiggyCreatures.FusionCache.OpenTelemetry` package offers `.AddFusionCacheInstrumentation()` as an alternative to manual `AddMeter` calls.
+
+## Building and testing locally
+
+Requires the .NET 10 SDK. From the repository root:
+
+```powershell
+dotnet restore BreachScreening.slnx
+dotnet build BreachScreening.slnx --configuration Release --no-restore
+dotnet test BreachScreening.slnx --configuration Release --no-build
+```
+
+To run the full local verification pipeline (restore, Release build, tests, trim/AOT analysis, NuGet vulnerability scan, pack, and package consumption smoke test):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\eng\run-local-checks.ps1
+```
+
+or with PowerShell 7: `pwsh ./eng/run-local-checks.ps1`.
+
+Packed packages are written to `artifacts/packages`. The smoke check restores them from that local feed using `eng/package-smoke/BreachScreening.PackageSmoke.slnx` with an isolated `NUGET_PACKAGES` cache, then runs a minimal DI setup exercising `AddHibpPasswordScreening`, `AddHibpRangeCache`, and `AddPasswordScreeningValidator`, including `304` revalidation and stale cache fallback against a temporary local HTTP server. This script is for local/manual verification; GitHub Actions runs the equivalent steps defined in `.github/workflows/build.yml`. The full test implementation map is documented in `tests/TESTING.md`.
+
+Live HIBP contract tests are skipped by default. To run them against the real API (or via the manual/scheduled `Live Tests` workflow):
+
+```powershell
+$env:BREACH_SCREENING_RUN_LIVE_TESTS = '1'
+dotnet test tests/BreachScreening.Password.Hibp.Tests/BreachScreening.Password.Hibp.Tests.csproj --filter "Category=Live"
+```
+
+### Test-quality and API gates
+
+- **Public API compatibility**: all library projects use `Microsoft.CodeAnalysis.PublicApiAnalyzers` with `PublicAPI.Shipped.txt` and `PublicAPI.Unshipped.txt`. Declare new/changed public symbols in `PublicAPI.Unshipped.txt`; undeclared or removed symbols (`RS0016`/`RS0017`/`RS0018`) fail the build.
+- **Trim/AOT analysis**: libraries set `IsTrimmable` and `IsAotCompatible`; `eng/trim-analysis` is a tiny consumer published with `PublishTrimmed` and trim/AOT analyzers as part of CI. Run locally with:
+  ```powershell
+  dotnet publish eng\trim-analysis\BreachScreening.TrimAnalysis.csproj --configuration Release --runtime win-x64 --self-contained true
+  ```
+- **Mutation testing**: Stryker.NET runs from the manual/weekly `Mutation Tests` workflow (`.github/workflows/mutation.yml`), not on PRs:
+  ```powershell
+  dotnet tool install dotnet-stryker --version 5.2.0 --tool-path .dotnet-tools
+  .\.dotnet-tools\dotnet-stryker --solution BreachScreening.slnx --configuration Release --reporter cleartext --break-at 0
+  ```

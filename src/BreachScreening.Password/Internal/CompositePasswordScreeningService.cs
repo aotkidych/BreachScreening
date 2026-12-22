@@ -1,0 +1,77 @@
+namespace BreachScreening.Password.Internal;
+
+/// <summary>
+/// Composes multiple <see cref="IPasswordScreeningProvider"/> instances into a single
+/// <see cref="IPasswordScreeningService"/>.
+/// </summary>
+/// <remarks>
+/// Providers are invoked in registration order. The first <see cref="PasswordScreeningStatus.Breached"/>
+/// result is returned immediately. If no provider reports a breach, the first
+/// <see cref="PasswordScreeningStatus.NotVerified"/> result is returned; otherwise the password is
+/// reported as not breached.
+/// </remarks>
+internal sealed class CompositePasswordScreeningService : IPasswordScreeningService
+{
+    private readonly IPasswordScreeningProvider[] _providers;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="CompositePasswordScreeningService"/> class.
+    /// </summary>
+    /// <param name="providers">The screening providers to invoke in order.</param>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="providers"/> is null.</exception>
+    /// <exception cref="ArgumentException">
+    /// Thrown when <paramref name="providers"/> is empty or contains a null provider.
+    /// </exception>
+    public CompositePasswordScreeningService(IEnumerable<IPasswordScreeningProvider> providers)
+    {
+        ArgumentNullException.ThrowIfNull(providers);
+
+        _providers = providers.ToArray();
+        if (_providers.Length == 0)
+        {
+            throw new ArgumentException(
+                "At least one password screening provider must be registered.",
+                nameof(providers));
+        }
+
+        if (Array.Exists(_providers, static provider => provider is null))
+        {
+            throw new ArgumentException(
+                "Password screening providers must not be null.",
+                nameof(providers));
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<PasswordScreeningResult> ScreenAsync(
+        PasswordScreeningContext context,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        PasswordScreeningResult? firstNotVerified = null;
+        foreach (IPasswordScreeningProvider provider in _providers)
+        {
+            PasswordScreeningResult result = await provider
+                .ScreenAsync(context, cancellationToken)
+                .ConfigureAwait(false);
+
+            switch (result.Status)
+            {
+                case PasswordScreeningStatus.Breached:
+                    return result;
+                case PasswordScreeningStatus.NotVerified:
+                    firstNotVerified ??= result;
+                    break;
+                case PasswordScreeningStatus.NotBreached:
+                    break;
+                default:
+                    throw new InvalidOperationException(
+                        $"Password screening provider returned unsupported status '{result.Status}'.");
+            }
+        }
+
+        return firstNotVerified ?? PasswordScreeningResult.NotBreached;
+    }
+}

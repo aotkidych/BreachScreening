@@ -1,0 +1,14 @@
+#nullable enable
+BreachScreening.Password.AspNetCore.Identity.IPasswordScreeningUserState<TUser>
+BreachScreening.Password.AspNetCore.Identity.IPasswordScreeningUserState<TUser>.SetChangeRequired(TUser! user, bool required) -> void
+BreachScreening.Password.AspNetCore.Identity.PasswordScreeningNotVerifiedBehavior
+BreachScreening.Password.AspNetCore.Identity.PasswordScreeningNotVerifiedBehavior.Allow = 0 -> BreachScreening.Password.AspNetCore.Identity.PasswordScreeningNotVerifiedBehavior
+BreachScreening.Password.AspNetCore.Identity.PasswordScreeningNotVerifiedBehavior.AllowAndRequireChange = 2 -> BreachScreening.Password.AspNetCore.Identity.PasswordScreeningNotVerifiedBehavior
+BreachScreening.Password.AspNetCore.Identity.PasswordScreeningNotVerifiedBehavior.Reject = 1 -> BreachScreening.Password.AspNetCore.Identity.PasswordScreeningNotVerifiedBehavior
+BreachScreening.Password.AspNetCore.Identity.PasswordScreeningValidatorOptions
+BreachScreening.Password.AspNetCore.Identity.PasswordScreeningValidatorOptions.NotVerifiedBehavior.get -> BreachScreening.Password.AspNetCore.Identity.PasswordScreeningNotVerifiedBehavior
+BreachScreening.Password.AspNetCore.Identity.PasswordScreeningValidatorOptions.NotVerifiedBehavior.set -> void
+BreachScreening.Password.AspNetCore.Identity.PasswordScreeningValidatorOptions.PasswordScreeningValidatorOptions() -> void
+BreachScreening.Password.AspNetCore.Identity.PasswordScreeningValidatorServiceCollectionExtensions
+static BreachScreening.Password.AspNetCore.Identity.PasswordScreeningValidatorServiceCollectionExtensions.AddPasswordScreeningValidator<TUser>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static BreachScreening.Password.AspNetCore.Identity.PasswordScreeningValidatorServiceCollectionExtensions.AddPasswordScreeningValidator<TUser>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<BreachScreening.Password.AspNetCore.Identity.PasswordScreeningValidatorOptions!>! configureOptions) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
