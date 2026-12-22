@@ -49,7 +49,9 @@ All packages target `net10.0`. `BreachScreening.Password.AspNetCore.Identity` al
 
 ## Documentation
 
-Full technical documentation is located in [docs/TECHNICAL.md](https://github.com/aotkidych/BreachScreening/blob/main/docs/TECHNICAL.md). It covers:
+See the [project page](https://aotkidych.github.io/BreachScreening/) for the story behind BreachScreening and its design principles.
+
+Full technical documentation is located in [docs/technical.md](https://github.com/aotkidych/BreachScreening/blob/main/docs/technical.md). It covers:
 
 - configuration options and ASP.NET Core Identity policies
 - metrics, logging, HTTP resilience, and outbound rate limiting
@@ -98,7 +100,7 @@ dotnet build BreachScreening.slnx --configuration Release --no-restore
 dotnet test BreachScreening.slnx --configuration Release --no-build
 ```
 
-See the [technical documentation](https://github.com/aotkidych/BreachScreening/blob/main/docs/TECHNICAL.md#building-and-testing-locally) for trim/AOT analysis, mutation testing, live HIBP tests, packaging, and local package smoke checks.
+See the [technical documentation](https://github.com/aotkidych/BreachScreening/blob/main/docs/technical.md#building-and-testing-locally) for trim/AOT analysis, mutation testing, live HIBP tests, packaging, and local package smoke checks.
 
 ## License
 
