@@ -207,6 +207,8 @@ builder.Services
 
 Each outbound HIBP request consumes one token. Up to `QueueLimit` requests wait for a token; additional requests are rejected with `429 Too Many Requests`, which the screening service reports as `NotVerified` with failure reason `PasswordScreeningFailureReasons.RateLimited` (`rate_limited`). The limiter is process-wide per application instance. Set `options.RateLimiting.Enabled = false` to disable it.
 
+With the defaults, the bucket refills `5` tokens per second, giving a sustained throughput of `5` outbound requests/second (`~300/minute`) plus an initial burst of up to `10` tokens (`~310` requests in a saturated first minute). The `20` queue slots only buffer waiting requests; they do not increase throughput. This is per application instance: fresh cache hits consume no tokens, while retries and cache misses/refetches consume additional tokens.
+
 Hosts should also rate-limit password attempts at the application boundary (for example, login, registration, and password-change endpoints per IP or user), especially when no user identity exists yet. Optional response caching stores successful range responses: entries with `ETag`/`Last-Modified` are revalidated with conditional requests (`If-None-Match` / `If-Modified-Since` and `304 Not Modified`), while fresh entries without validators are served directly for `Duration` and then refetched. The cache handler runs before the outbound rate limiter and host resilience handlers, so fresh cache hits do not consume a rate-limit lease or trigger retries. Each application instance also keeps its own in-memory cache by default; when running multiple instances, configure a shared FusionCache distributed cache or apply rate limits so outbound HIBP traffic does not multiply.
 
 Retries and timeouts remain host-configured through the returned `IHttpClientBuilder`. With `Microsoft.Extensions.Http.Resilience`:
@@ -249,24 +251,92 @@ By default this binds the `Hibp:RangeCache` section:
   "RangeCache": {
     "KeyPrefix": "BreachScreening.Password.Hibp:range:",
     "MaxEntries": 1024,
-    "Duration": "12:00:00",
+    "Duration": "2.00:00:00",
     "FailSafeMaxDuration": "7.00:00:00"
   }
 }
 ```
 
-`HibpRangeCacheOptions` defaults to `SectionName = "Hibp:RangeCache"`, `CacheName = "BreachScreening.Password.Hibp.RangeCache"`, `KeyPrefix = "BreachScreening.Password.Hibp:range:"`, `MaxEntries = 1024`, `Duration = 12h`, and `FailSafeMaxDuration = 7d`. `AddHibpRangeCache` returns `IFusionCacheBuilder`, so additional FusionCache configuration can be chained with any `IFusionCacheBuilder` extension. `SectionName` and `CacheName` are constants; the configurable options, defaults, and validation limits are:
+`HibpRangeCacheOptions` defaults to `SectionName = "Hibp:RangeCache"`, `CacheName = "BreachScreening.Password.Hibp.RangeCache"`, `KeyPrefix = "BreachScreening.Password.Hibp:range:"`, `MaxEntries = 1024`, `Duration = 48h`, and `FailSafeMaxDuration = 7d`. `AddHibpRangeCache` returns `IFusionCacheBuilder`, so additional FusionCache configuration can be chained with any `IFusionCacheBuilder` extension. `SectionName` and `CacheName` are constants; the configurable options, defaults, and validation limits are:
 
 | Option | Default | Min | Max |
 |---|---|---|---|
 | `KeyPrefix` | `"BreachScreening.Password.Hibp:range:"` | Non-empty, non-whitespace string | No fixed limit |
 | `MaxEntries` | `1024` | `1` | `1,000,000` |
-| `Duration` | `12` hours | `> 0` (positive) | `365` days |
+| `Duration` | `48` hours | `> 0` (positive) | `365` days |
 | `FailSafeMaxDuration` | `7` days | `>= Duration` | `365` days |
 
 Invalid option values fail startup with `OptionsValidationException`.
 
 The library uses a dedicated `MemoryCache` instance and a dedicated named FusionCache (`HibpRangeCacheOptions.CacheName`); it does not modify the host's `IMemoryCache`/`MemoryCacheOptions` or default `IFusionCache`. With `Size = 1` per cached range entry, `MaxEntries` limits the number of cached range entries in that dedicated cache. When the cache is full, `MemoryCache` compacts and evicts existing entries using its normal eviction rules rather than failing the write. A later request for an evicted range misses the cache, performs an unconditional HIBP GET, and repopulates the entry. If traffic spans more than the configured entry limit, cache churn reduces hit effectiveness and increases full range downloads.
+
+### Distributed cache (L2)
+
+FusionCache supports a distributed second-level cache (L2). The cache package does not reference a specific distributed cache provider or serializer and `HibpRangeCacheOptions` has no distributed cache settings. Instead, register an `IDistributedCache` in the host (for example Redis via `Microsoft.Extensions.Caching.StackExchangeRedis`), add a FusionCache serializer (for example `ZiggyCreatures.FusionCache.Serialization.SystemTextJson`, matching the FusionCache version), and chain `.WithDistributedCache(...)` on the `IFusionCacheBuilder` returned by `AddHibpRangeCache`:
+
+```csharp
+using Microsoft.Extensions.Caching.Distributed;
+using ZiggyCreatures.Caching.Fusion.Serialization.SystemTextJson;
+
+builder.Services.AddStackExchangeRedisCache(options =>
+{
+    options.Configuration = builder.Configuration.GetConnectionString("Redis");
+    options.InstanceName = builder.Configuration["Redis:InstanceName"];
+});
+
+builder.Services
+    .AddHibpRangeCache(options =>
+    {
+        builder.Configuration
+            .GetSection(HibpRangeCacheOptions.SectionName)
+            .Bind(options);
+    })
+    .WithDistributedCache(
+        provider => provider.GetRequiredService<IDistributedCache>(),
+        new FusionCacheSystemTextJsonSerializer());
+```
+
+Example configuration:
+
+```json
+{
+  "ConnectionStrings": {
+    "Redis": "localhost:6379,abortConnect=false"
+  },
+  "Redis": {
+    "InstanceName": "BreachScreening:"
+  },
+  "Hibp": {
+    "RangeCache": {
+      "KeyPrefix": "BreachScreening.Password.Hibp:range:",
+      "MaxEntries": 1024,
+      "Duration": "2.00:00:00",
+      "FailSafeMaxDuration": "7.00:00:00"
+    }
+  }
+}
+```
+
+Keep production connection strings and credentials out of committed `appsettings.json` files. No library changes are needed to use a distributed cache; the existing cache handler stores and reads the same `HibpRangeCacheEntry` values (`Body`, `ETag`, `Last-Modified`) through FusionCache's L2 layer. Note that:
+
+- `MaxEntries` limits only the local in-memory cache; Redis memory is governed by the host's Redis `maxmemory`/eviction policy and FusionCache entry lifetimes. Size Redis for the cached response bodies (roughly `40 KB` per entry with `Add-Padding: true`).
+- FusionCache stores L2 entries under the handler's cache key, which already includes `Hibp:RangeCache:KeyPrefix` and the `Add-Padding` value. Use a unique Redis `InstanceName` and/or `KeyPrefix` when sharing a Redis instance with other caches or applications.
+- Without a backplane, updates and refreshes are not proactively propagated to other nodes' in-memory caches; add a FusionCache backplane (for example `ZiggyCreatures.FusionCache.Backplane.StackExchangeRedis`) if cross-node invalidation is required. A backplane does not provide distributed locking; concurrent misses on different nodes can still make separate HIBP requests.
+- All nodes sharing the distributed cache must be able to deserialize the same serialized `HibpRangeCacheEntry` shape. When changing the entry schema incompatibly during a rolling deployment, roll the `KeyPrefix` or Redis `InstanceName` to a new versioned value and let old keys expire.
+- Startup validation covers `HibpRangeCacheOptions` only, not the distributed cache connection. Validate Redis connectivity with a health check or startup probe if needed.
+- If OpenTelemetry is subscribed, also add `FusionCacheDiagnostics.MeterNameDistributedLevel` (and `MeterNameBackplane` when using a backplane) to the `AddMeter` list to collect L2 and backplane metrics.
+
+### Is caching worth it?
+
+The range cache only helps when the same 5-character SHA-1 prefix is screened again within `Duration`; there are 1,048,576 possible prefixes, so hit rates depend heavily on password distribution and traffic volume. The default `Duration` is 48 hours; shorter values improve breach-data freshness, while longer values mainly help low-volume/skewed workloads and proportionally widen the distributed working set. Simulated 48-hour outcomes:
+
+- **Random/strong passwords (uniform prefixes):** L1 hit rates stay around `0.1%` at up to `100,000` validations/day, saving roughly `8 MB` per 48 hours at `100,000/day` (against `~8.2 GB` of HIBP traffic). The default 1,024-entry in-memory cache (~40 MB with padding) mostly holds one-time prefixes.
+- **Skewed/human-chosen passwords:** simulated L1 hit rates are roughly `37–43%` (up to ~39% at `1,000/day` and ~43% at `100,000/day`), with L2 adding more hits at higher volume. Savings range from tens of MB per 48 hours at low volume to several GB at high volume (e.g. `~3.5 GB` saved at `100,000/day`).
+- **Common/top passwords:** this is the best case. They cluster on a small set of prefixes, so repeated attempts keep those ranges hot in L1 and serve hits without HIBP calls (simulated bot-style traffic: `~85–90%` L1 hits). The cache stores only prefix-keyed HIBP range responses, never plaintext passwords, and the same response serves every password sharing that prefix (results are unchanged). In contrast, floods of unique passwords create cold entries, churn L1, and write-amplify L2.
+- **Distributed L2 trade-off:** every unique miss writes the full response body to the distributed cache. For random traffic at `100,000` validations/day, that is roughly `7.5 GB` written to Redis per 48 hours to save only `~0.7 GB` of HIBP traffic; L2 is worthwhile mainly with many instances sharing traffic or a high collective hit rate. `MaxEntries` bounds only L1.
+- **Operational note:** HIBP Pwned Passwords is free and requires no API key, so caching primarily saves latency/bandwidth and smooths bursts. Stale fallback only covers prefixes already cached (a fresh "not breached" range may be up to `Duration` old), and responses with `ETag`/`Last-Modified` still make a conditional HTTP request (`304` saves body bytes, not the request).
+
+For typical signup/change-password traffic (thousands per day with strong passwords), caching is optional. Measure `hibp_range_cache.requests` outcomes and `hibp_range_cache.bytes_saved` before relying on it or adding a distributed cache.
 
 ### Cache memory estimate
 
@@ -316,7 +386,7 @@ Each completed request records exactly one `requests` outcome (`bytes_saved` onl
 
 - `FusionCacheDiagnostics.MeterName` (`ZiggyCreatures.Caching.Fusion`) — high-level operations: `fusioncache.cache.get_or_default`, `fusioncache.cache.hit`, `fusioncache.cache.miss`, `fusioncache.cache.set`
 - `FusionCacheDiagnostics.MeterNameMemoryLevel` (`ZiggyCreatures.Caching.Fusion.Memory`) — memory level: `fusioncache.memory.hit`, `fusioncache.memory.miss`, `fusioncache.memory.evict`
-- Add `FusionCacheDiagnostics.MeterNameDistributedLevel` / `FusionCacheDiagnostics.MeterNameBackplane` if you configure a distributed cache (L2) or backplane
+- Add `FusionCacheDiagnostics.MeterNameDistributedLevel` / `FusionCacheDiagnostics.MeterNameBackplane` if you configure a distributed cache (L2) or backplane (see [Distributed cache (L2)](#distributed-cache-l2))
 
 Filter by the `fusioncache.cache.name` tag (`BreachScreening.Password.Hibp.RangeCache` for the HIBP range cache) to exclude other FusionCache instances in the host. FusionCache's metrics are emitted only when its meters are subscribed; there is no separate FusionCache enable option. The `ZiggyCreatures.FusionCache.OpenTelemetry` package offers `.AddFusionCacheInstrumentation()` as an alternative to manual `AddMeter` calls.
 

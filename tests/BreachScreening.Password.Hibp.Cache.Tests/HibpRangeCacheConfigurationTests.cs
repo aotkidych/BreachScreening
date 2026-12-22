@@ -25,9 +25,9 @@ public sealed class HibpRangeCacheConfigurationTests
 
         Assert.Equal(HibpRangeCacheOptions.DefaultKeyPrefix, settings.KeyPrefix);
         Assert.Equal(1024, settings.MaxEntries);
-        Assert.Equal(TimeSpan.FromHours(12), settings.Duration);
+        Assert.Equal(TimeSpan.FromHours(48), settings.Duration);
         Assert.Equal(TimeSpan.FromDays(7), settings.FailSafeMaxDuration);
-        Assert.Equal(TimeSpan.FromHours(12), cache.DefaultEntryOptions.Duration);
+        Assert.Equal(TimeSpan.FromHours(48), cache.DefaultEntryOptions.Duration);
         Assert.Equal(1L, cache.DefaultEntryOptions.Size ?? 0L);
         Assert.True(cache.DefaultEntryOptions.IsFailSafeEnabled);
         Assert.Equal(TimeSpan.FromDays(7), cache.DefaultEntryOptions.FailSafeMaxDuration);

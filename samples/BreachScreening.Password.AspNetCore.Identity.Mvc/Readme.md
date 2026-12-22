@@ -36,7 +36,7 @@ The sample also enables optional HIBP range caching via `BreachScreening.Passwor
   "RangeCache": {
     "KeyPrefix": "BreachScreening.Password.Hibp:range:",
     "MaxEntries": 1024,
-    "Duration": "12:00:00"
+    "Duration": "2.00:00:00"
   }
 }
 ```
