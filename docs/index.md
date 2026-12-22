@@ -26,6 +26,8 @@ BreachScreening checks passwords against the [Have I Been Pwned Pwned Passwords 
 
 The core screening contract is provider-agnostic, and the ASP.NET Core Identity integration registers as an `IPasswordValidator<TUser>` so breached-password checks participate in the normal Identity flows: registration, password changes, password resets, and password validation.
 
+This supports the compromised-password blocklist check described in [NIST SP 800-63B-4 §3.1.1.2](https://pages.nist.gov/800-63-4/sp800-63b.html), though using this library alone does not make an application fully NIST-compliant.
+
 ## Design principles
 
 - **Privacy first.** No password or full hash leaves the application; HTTPS is enforced by default.

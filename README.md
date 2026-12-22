@@ -4,7 +4,6 @@
 
 [![.NET CI](https://github.com/aotkidych/BreachScreening/actions/workflows/build.yml/badge.svg)](https://github.com/aotkidych/BreachScreening/actions/workflows/build.yml)
 [![NuGet](https://img.shields.io/nuget/v/BreachScreening.Password.svg?style=flat-square)](https://www.nuget.org/packages/BreachScreening.Password/)
-[![NuGet Downloads](https://img.shields.io/nuget/dt/BreachScreening.Password.svg?style=flat-square)](https://www.nuget.org/packages/BreachScreening.Password/)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square)](https://github.com/aotkidych/BreachScreening/blob/main/LICENSE)
 
 BreachScreening is a .NET library for checking whether passwords appear in known data breaches. It provides a provider-agnostic core contract, a Have I Been Pwned (HIBP) Pwned Passwords provider using k-anonymity, optional FusionCache response caching, and an ASP.NET Core Identity `IPasswordValidator<TUser>` integration.

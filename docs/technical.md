@@ -4,6 +4,31 @@ BreachScreening is a .NET library for checking whether passwords appear in known
 
 The HIBP provider uses the [Have I Been Pwned Pwned Passwords API](https://haveibeenpwned.com/API/v3#PwnedPasswords). Password breach data is provided by [Have I Been Pwned](https://haveibeenpwned.com/); this project is not affiliated with or endorsed by Have I Been Pwned.
 
+## Package architecture
+
+BreachScreening is split into four packages around a provider-agnostic core: the HIBP provider implements the core contract, the optional cache package adds an HTTP handler and FusionCache layer, and the Identity package integrates screening into `IPasswordValidator<TUser>`.
+
+```mermaid
+flowchart TB
+    Identity["BreachScreening.Password.AspNetCore.Identity"]
+    Cache["BreachScreening.Password.Hibp.Cache<br/>(optional)"]
+    Hibp["BreachScreening.Password.Hibp"]
+    Core["BreachScreening.Password<br/>(core contracts)"]
+
+    Identity --> Core
+    Hibp --> Core
+    Cache -.-> Hibp
+```
+
+| Package | Role | Depends on |
+|---|---|---|
+| `BreachScreening.Password` | Core contracts, context, result, failure reasons | — |
+| `BreachScreening.Password.Hibp` | HIBP provider, hashing, rate limiting, provider metrics | Core |
+| `BreachScreening.Password.Hibp.Cache` | Optional cache handler and cache metrics | Hibp, FusionCache |
+| `BreachScreening.Password.AspNetCore.Identity` | Identity password validator and policies | Core, `Microsoft.AspNetCore.App` |
+
+Only package-level dependencies are shown above.
+
 HIBP responses are automatically decompressed (gzip/deflate). If you replace the primary HTTP handler, keep `AutomaticDecompression` enabled.
 
 `BaseAddress` must use HTTPS. Plain HTTP exposes screening results to tampering: anyone on the network path can return a forged "not breached" response. For local tests or a trusted TLS-terminating proxy, opt in explicitly:
