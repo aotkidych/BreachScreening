@@ -345,6 +345,41 @@ public sealed class CachingHibpRangeHandlerTests
     }
 
     [Fact]
+    public async Task SendAsync_PropagatesHttpRequestException_WhenCancellationRequestedDuringRequest()
+    {
+        var services = new ServiceCollection();
+        services.AddHibpRangeCache();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        var cacheProvider = provider.GetRequiredService<IFusionCacheProvider>();
+        using var cts = new CancellationTokenSource();
+        var inner = new StubHttpMessageHandler((index, _) => index switch
+        {
+            0 => OkWithValidators("Alpha:1", "\"etag-a\""),
+            _ => CancelAndThrow(cts)
+        });
+        var handler = new CachingHibpRangeHandler(cacheProvider)
+        {
+            InnerHandler = inner
+        };
+        using var invoker = new HttpMessageInvoker(handler);
+        var uri = new Uri("https://example.com/range/ABCDE");
+
+        using var firstRequest = new HttpRequestMessage(HttpMethod.Get, uri);
+        firstRequest.Headers.Add("Add-Padding", "false");
+        using HttpResponseMessage firstResponse = await invoker.SendAsync(
+            firstRequest,
+            CancellationToken.None);
+        Assert.Equal(HttpStatusCode.OK, firstResponse.StatusCode);
+
+        using var secondRequest = new HttpRequestMessage(HttpMethod.Get, uri);
+        secondRequest.Headers.Add("Add-Padding", "false");
+        await Assert.ThrowsAsync<HttpRequestException>(
+            () => invoker.SendAsync(secondRequest, cts.Token));
+
+        Assert.Equal(2, inner.CallCount);
+    }
+
+    [Fact]
     public async Task SendAsync_PassesThroughUnsuccessfulResponse_WhenCachedEntryExists()
     {
         var services = new ServiceCollection();
@@ -512,6 +547,12 @@ public sealed class CachingHibpRangeHandlerTests
             length = 0;
             return false;
         }
+    }
+
+    private static HttpResponseMessage CancelAndThrow(CancellationTokenSource cts)
+    {
+        cts.Cancel();
+        throw new HttpRequestException("HIBP unavailable after cancellation");
     }
 
     private sealed class UnreadableContent : HttpContent

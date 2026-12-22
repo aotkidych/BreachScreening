@@ -7,7 +7,8 @@ namespace BreachScreening.Password.Hibp.Cache.Internal;
 
 internal sealed class CachingHibpRangeHandler : DelegatingHandler
 {
-    // 1 MiB: real HIBP range responses are ~80-105 KB with padding, so this leaves ~10x headroom.
+    // 1 MiB: real HIBP range responses are ~69-105 KB with padding (recorded fixtures:
+    // ~82 KB SHA-1, ~69 KB NTLM), so this leaves ~10x headroom.
     // Keep in sync with HibpRangeSuffixMatcher.MaxResponseChars (same limit, measured in chars).
     // ResponseSizeLimitContractTests enforces equality.
     internal const int MaxResponseBodyBytes = 1024 * 1024;
@@ -102,7 +103,7 @@ internal sealed class CachingHibpRangeHandler : DelegatingHandler
                 .SendAsync(request, cancellationToken)
                 .ConfigureAwait(false);
         }
-        catch (HttpRequestException ex) when (cached is not null)
+        catch (HttpRequestException ex) when (cached is not null && !cancellationToken.IsCancellationRequested)
         {
             // HIBP is unreachable but a cached range exists for this key: serve it
             // instead of failing the screening. The entry is left untouched, so the

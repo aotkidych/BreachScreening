@@ -12,6 +12,8 @@ Open the URL shown in the console (default `http://localhost:5000`).
 
 The sample configures `Microsoft.Extensions.Http.Resilience` (Polly-based standard resilience handler) on the HIBP `HttpClient`: retries, per-attempt and total timeouts, circuit breaker, and rate limiter. The HIBP service timeout is set higher than the resilience total timeout so the pipeline controls retries and timeouts. It also demonstrates `ExceptionFailureReasonMapper`, mapping Polly rejection exceptions to `NotVerified` results (`timeout` for `TimeoutRejectedException`, `unavailable` for other `ExecutionRejectedException` types such as an open circuit breaker, and `rate_limited` for `RateLimiterRejectedException`).
 
+**Cache stale fallback and resilience:** the range cache serves stale cached bodies only when the transport throws `HttpRequestException`. Polly rejections—including `TimeoutRejectedException`, `RateLimiterRejectedException`, and `ExecutionRejectedException` (such as `BrokenCircuitException` from an open circuit breaker)—are **not** handled as stale fallback; they flow through `ExceptionFailureReasonMapper` and produce `NotVerified` with the mapped reason. Fresh cache hits still bypass the resilience pipeline entirely.
+
 The library's built-in outbound token-bucket rate limiter is enabled and configured from the `Hibp:RateLimiting` section in `appsettings.json`:
 
 ```json

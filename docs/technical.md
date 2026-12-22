@@ -207,6 +207,8 @@ options.ExceptionFailureReasonMapper = static exception => exception switch
 };
 ```
 
+**Interaction with cache stale fallback:** the HIBP range cache only serves a retained stale body on `HttpRequestException` raised by the underlying transport request. Resilience-pipeline rejections such as Polly `TimeoutRejectedException`, `RateLimiterRejectedException`, and `ExecutionRejectedException` (including an open circuit breaker's `BrokenCircuitException`) are not treated as stale fallback; they reach `ExceptionFailureReasonMapper` and become `NotVerified` with the mapped reason. Fresh cache hits still bypass the resilience pipeline. Do not assume a retained cache entry will mask an open circuit breaker or a resilience timeout.
+
 ## Rate limiting and throttling
 
 The HIBP provider includes an opt-out outbound token-bucket rate limiter for HIBP requests. It is enabled by default with configurable defaults:
@@ -345,7 +347,7 @@ Example configuration:
 
 Keep production connection strings and credentials out of committed `appsettings.json` files. No library changes are needed to use a distributed cache; the existing cache handler stores and reads the same `HibpRangeCacheEntry` values (`Body`, `ETag`, `Last-Modified`) through FusionCache's L2 layer. Note that:
 
-- `MaxEntries` limits only the local in-memory cache; Redis memory is governed by the host's Redis `maxmemory`/eviction policy and FusionCache entry lifetimes. Size Redis for the cached response bodies (roughly `40 KB` per entry with `Add-Padding: true`).
+- `MaxEntries` limits only the local in-memory cache; Redis memory is governed by the host's Redis `maxmemory`/eviction policy and FusionCache entry lifetimes. Size Redis for the cached response bodies (roughly `69–105 KB` per entry with `Add-Padding: true`, or about `80 KB` for the recorded SHA-1 fixture).
 - FusionCache stores L2 entries under the handler's cache key, which already includes `Hibp:RangeCache:KeyPrefix` and the `Add-Padding` value. Use a unique Redis `InstanceName` and/or `KeyPrefix` when sharing a Redis instance with other caches or applications.
 - Without a backplane, updates and refreshes are not proactively propagated to other nodes' in-memory caches; add a FusionCache backplane (for example `ZiggyCreatures.FusionCache.Backplane.StackExchangeRedis`) if cross-node invalidation is required. A backplane does not provide distributed locking; concurrent misses on different nodes can still make separate HIBP requests.
 - All nodes sharing the distributed cache must be able to deserialize the same serialized `HibpRangeCacheEntry` shape. When changing the entry schema incompatibly during a rolling deployment, roll the `KeyPrefix` or Redis `InstanceName` to a new versioned value and let old keys expire.
@@ -356,33 +358,33 @@ Keep production connection strings and credentials out of committed `appsettings
 
 The range cache only helps when the same 5-character SHA-1 prefix is screened again within `Duration`; there are 1,048,576 possible prefixes, so hit rates depend heavily on password distribution and traffic volume. The default `Duration` is 48 hours; shorter values improve breach-data freshness, while longer values mainly help low-volume/skewed workloads and proportionally widen the distributed working set. Simulated 48-hour outcomes:
 
-- **Random/strong passwords (uniform prefixes):** L1 hit rates stay around `0.1%` at up to `100,000` validations/day, saving roughly `8 MB` per 48 hours at `100,000/day` (against `~8.2 GB` of HIBP traffic). The default 1,024-entry in-memory cache (~40 MB with padding) mostly holds one-time prefixes.
-- **Skewed/human-chosen passwords:** simulated L1 hit rates are roughly `37–43%` (up to ~39% at `1,000/day` and ~43% at `100,000/day`), with L2 adding more hits at higher volume. Savings range from tens of MB per 48 hours at low volume to several GB at high volume (e.g. `~3.5 GB` saved at `100,000/day`).
+- **Random/strong passwords (uniform prefixes):** L1 hit rates stay around `0.1%` at up to `100,000` validations/day, saving roughly `16 MB` per 48 hours at `100,000/day` (against `~16.4 GB` of HIBP traffic, assuming `~80 KB` per response). The default 1,024-entry in-memory cache (~80 MB with padding) mostly holds one-time prefixes.
+- **Skewed/human-chosen passwords:** simulated L1 hit rates are roughly `37–43%` (up to ~39% at `1,000/day` and ~43% at `100,000/day`), with L2 adding more hits at higher volume. Savings range from tens of MB per 48 hours at low volume to several GB at high volume (e.g. `~7 GB` saved at `100,000/day`).
 - **Common/top passwords:** this is the best case. They cluster on a small set of prefixes, so repeated attempts keep those ranges hot in L1 and serve hits without HIBP calls (simulated bot-style traffic: `~85–90%` L1 hits). The cache stores only prefix-keyed HIBP range responses, never plaintext passwords, and the same response serves every password sharing that prefix (results are unchanged). In contrast, floods of unique passwords create cold entries, churn L1, and write-amplify L2.
-- **Distributed L2 trade-off:** every unique miss writes the full response body to the distributed cache. For random traffic at `100,000` validations/day, that is roughly `7.5 GB` written to Redis per 48 hours to save only `~0.7 GB` of HIBP traffic; L2 is worthwhile mainly with many instances sharing traffic or a high collective hit rate. `MaxEntries` bounds only L1.
+- **Distributed L2 trade-off:** every unique miss writes the full response body to the distributed cache. For random traffic at `100,000` validations/day, that is roughly `15 GB` written to Redis per 48 hours to save only `~1.5 GB` of HIBP traffic; L2 is worthwhile mainly with many instances sharing traffic or a high collective hit rate. `MaxEntries` bounds only L1.
 - **Operational note:** HIBP Pwned Passwords is free and requires no API key, so caching primarily saves latency/bandwidth and smooths bursts. Stale fallback only covers prefixes already cached (a fresh "not breached" range may be up to `Duration` old), and responses with `ETag`/`Last-Modified` still make a conditional HTTP request (`304` saves body bytes, not the request).
 
 For typical signup/change-password traffic (thousands per day with strong passwords), caching is optional. Measure `hibp_range_cache.requests` outcomes and `hibp_range_cache.bytes_saved` before relying on it or adding a distributed cache.
 
 ### Cache memory estimate
 
-`MaxEntries` limits entry count, not bytes. Each entry stores the raw HIBP response body (`byte[]`) plus `ETag`, `Last-Modified`, cache key, and FusionCache/MemoryCache metadata (roughly `0.5–1 KB` overhead per entry). HIBP range line length is roughly 40–42 bytes; an average response is roughly `25 KB` without padding and `40 KB` with `Add-Padding: true` (individual ranges can vary). Approximate body memory is therefore:
+`MaxEntries` limits entry count, not bytes. Each entry stores the raw HIBP response body (`byte[]`) plus `ETag`, `Last-Modified`, cache key, and FusionCache/MemoryCache metadata (roughly `0.5–1 KB` overhead per entry). Recorded HIBP range fixtures are roughly `82 KB` for padded SHA-1 (2,086 lines), `78 KB` for unpadded SHA-1, and `69 KB` for padded NTLM; real responses vary by prefix and padding, roughly `69–105 KB` in practice. Approximate body memory is therefore:
 
 ```text
 approx memory ≈ MaxEntries × (response body bytes + ~0.5–1 KB metadata)
 ```
 
-| `MaxEntries` | Setting | No padding (~25 KB/entry) | Padding enabled (~40 KB/entry) |
-|---|---|---|---|
-| `1` | Min | ~25 KB | ~40 KB |
-| `1024` | Default | ~25 MB | ~40 MB |
-| `1,000,000` | Max | ~25 GB | ~40 GB |
+| `MaxEntries` | Setting | Padded response (~80 KB/entry) |
+|---|---|---|
+| `1` | Min | ~80 KB |
+| `1024` | Default | ~80 MB |
+| `1,000,000` | Max | ~80 GB |
 
 Add roughly `0.5–1 MB` of metadata at the default `1024` entries (about `0.5–1 GB` at the `1,000,000` maximum). With `Add-Padding` enabled (the default), bodies are larger and more uniform; `1,000,000` entries is a validation ceiling, not a recommended production value. For memory-constrained hosts, keep `MaxEntries` low or use a byte-based cache sizing strategy instead of entry count.
 
 The cache package adds a caching `DelegatingHandler` to the named HIBP `HttpClient` (`HibpPasswordScreeningServiceCollectionExtensions.HttpClientName`). The handler caches successful range responses keyed by request URI and the `Add-Padding` header. Cached entries with `ETag` / `Last-Modified` values are conditionally revalidated on each request (`If-None-Match` / `If-Modified-Since`); a `304 Not Modified` response becomes a synthetic `200 OK` using the cached body and restarts the entry's freshness window. HIBP range responses commonly omit validators, so responses without `ETag` / `Last-Modified` are also cached and served directly from memory while fresh (`Duration`), then fetched again once stale. The cache handler is ordered before the rate limiter and host resilience handlers so fresh cache hits skip them; registration order relative to `AddHibpPasswordScreening` does not matter.
 
-Entries are retained for up to `FailSafeMaxDuration` even after they become stale at `Duration`, so the handler can serve the last cached body when HIBP is unreachable (`HttpRequestException`). In that case the cached entry is left untouched and the next request still attempts to fetch or revalidate it. With no cached entry the exception propagates, and the provider reports `NotVerified` with reason `Unavailable`. Timeouts, caller cancellation, non-success HTTP responses, and oversized bodies are not treated as stale-fallback cases.
+Entries are retained for up to `FailSafeMaxDuration` even after they become stale at `Duration`, so the handler can serve the last cached body when HIBP is unreachable (`HttpRequestException`). In that case the cached entry is left untouched and the next request still attempts to fetch or revalidate it. With no cached entry the exception propagates, and the provider reports `NotVerified` with reason `Unavailable`. Timeouts, caller cancellation, non-success HTTP responses, oversized bodies, and host resilience rejections (`TimeoutRejectedException`, `RateLimiterRejectedException`, `ExecutionRejectedException` such as an open circuit breaker) are not treated as stale-fallback cases; host resilience rejections flow through `ExceptionFailureReasonMapper` instead.
 
 Response bodies are buffered with a 1 MiB cap, enforced while reading (so oversized `Content-Length` headers are rejected immediately and compressed responses are capped after decompression). A response exceeding the cap is not cached, and the provider reports it as `NotVerified` with reason `Unavailable`.
 
