@@ -17,17 +17,17 @@ internal sealed class HibpPasswordScreeningMetrics : IDisposable
             typeof(HibpPasswordScreeningMetrics).Assembly.GetName().Version?.ToString());
 
         _requests = _meter.CreateCounter<long>(
-            "password_screening.requests",
+            "hibp_password_screening.requests",
             unit: "{request}",
             description: "Number of password screening requests by hash algorithm and outcome.");
 
         _duration = _meter.CreateHistogram<double>(
-            "password_screening.duration",
+            "hibp_password_screening.duration",
             unit: "s",
             description: "Duration of password screening requests by hash algorithm and outcome.");
 
         _notVerified = _meter.CreateCounter<long>(
-            "password_screening.not_verified",
+            "hibp_password_screening.not_verified",
             unit: "{request}",
             description: "Number of password screening requests that could not be verified, by reason.");
     }

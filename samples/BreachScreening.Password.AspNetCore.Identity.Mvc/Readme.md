@@ -65,9 +65,9 @@ When `Otel:CollectorEndpoint` is set, the sample exports both logs and metrics t
 
 - Logs from `ILogger` (including BreachScreening library logs, filtered by the `Logging` section) with formatted messages and scopes included.
 - Metrics from the meter named by `HibpPasswordScreeningDiagnostics.MeterName` (`BreachScreening.Password.Hibp`):
-  - `password_screening.requests` — tags `algorithm`, `outcome`
-  - `password_screening.duration` — tags `algorithm`, `outcome`
-  - `password_screening.not_verified` — tags `algorithm`, `reason`
+  - `hibp_password_screening.requests` — tags `algorithm`, `outcome`
+  - `hibp_password_screening.duration` — tags `algorithm`, `outcome`
+  - `hibp_password_screening.not_verified` — tags `algorithm`, `reason`
 - Metrics from the meter named by `HibpRangeCacheDiagnostics.MeterName` (`BreachScreening.Password.Hibp.Cache`):
   - `hibp_range_cache.requests` — tags `outcome` (`hit`, `miss`, `revalidated`, `refreshed`, `stale`, `bypass`)
   - `hibp_range_cache.bytes_saved` — response body bytes served from the cache on `hit`, `revalidated`, or `stale`

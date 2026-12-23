@@ -40,20 +40,20 @@ public sealed class ObservabilityIntegrationTests
 
         var request = Assert.Single(
             capture.LongMeasurements,
-            measurement => measurement.Name == "password_screening.requests");
+            measurement => measurement.Name == "hibp_password_screening.requests");
         Assert.Equal(1, request.Value);
         Assert.Equal(expectedAlgorithm, request.Tags["algorithm"]);
         Assert.Equal("breached", request.Tags["outcome"]);
 
         var duration = Assert.Single(
             capture.DoubleMeasurements,
-            measurement => measurement.Name == "password_screening.duration");
+            measurement => measurement.Name == "hibp_password_screening.duration");
         Assert.Equal(expectedAlgorithm, duration.Tags["algorithm"]);
         Assert.Equal("breached", duration.Tags["outcome"]);
 
         Assert.DoesNotContain(
             capture.LongMeasurements,
-            measurement => measurement.Name == "password_screening.not_verified");
+            measurement => measurement.Name == "hibp_password_screening.not_verified");
     }
 
     [Theory]
@@ -93,20 +93,20 @@ public sealed class ObservabilityIntegrationTests
 
         var request = Assert.Single(
             capture.LongMeasurements,
-            measurement => measurement.Name == "password_screening.requests");
+            measurement => measurement.Name == "hibp_password_screening.requests");
         Assert.Equal(1, request.Value);
         Assert.Equal("sha1", request.Tags["algorithm"]);
         Assert.Equal("not_verified", request.Tags["outcome"]);
 
         var duration = Assert.Single(
             capture.DoubleMeasurements,
-            measurement => measurement.Name == "password_screening.duration");
+            measurement => measurement.Name == "hibp_password_screening.duration");
         Assert.Equal("sha1", duration.Tags["algorithm"]);
         Assert.Equal("not_verified", duration.Tags["outcome"]);
 
         var notVerified = Assert.Single(
             capture.LongMeasurements,
-            measurement => measurement.Name == "password_screening.not_verified");
+            measurement => measurement.Name == "hibp_password_screening.not_verified");
         Assert.Equal(1, notVerified.Value);
         Assert.Equal("sha1", notVerified.Tags["algorithm"]);
         Assert.Equal(expectedReason, notVerified.Tags["reason"]);
@@ -141,20 +141,20 @@ public sealed class ObservabilityIntegrationTests
 
         var request = Assert.Single(
             capture.LongMeasurements,
-            measurement => measurement.Name == "password_screening.requests");
+            measurement => measurement.Name == "hibp_password_screening.requests");
         Assert.Equal(1, request.Value);
         Assert.Equal("sha1", request.Tags["algorithm"]);
         Assert.Equal("not_verified", request.Tags["outcome"]);
 
         var duration = Assert.Single(
             capture.DoubleMeasurements,
-            measurement => measurement.Name == "password_screening.duration");
+            measurement => measurement.Name == "hibp_password_screening.duration");
         Assert.Equal("sha1", duration.Tags["algorithm"]);
         Assert.Equal("not_verified", duration.Tags["outcome"]);
 
         var notVerified = Assert.Single(
             capture.LongMeasurements,
-            measurement => measurement.Name == "password_screening.not_verified");
+            measurement => measurement.Name == "hibp_password_screening.not_verified");
         Assert.Equal(1, notVerified.Value);
         Assert.Equal("sha1", notVerified.Tags["algorithm"]);
         Assert.Equal(PasswordScreeningFailureReasons.RateLimited, notVerified.Tags["reason"]);

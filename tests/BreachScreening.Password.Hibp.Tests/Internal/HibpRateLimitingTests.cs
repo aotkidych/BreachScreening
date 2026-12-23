@@ -57,7 +57,7 @@ public sealed class HibpRateLimitingTests
 
         var notVerified = Assert.Single(
             capture.LongMeasurements,
-            m => m.Name == "password_screening.not_verified");
+            m => m.Name == "hibp_password_screening.not_verified");
         Assert.Equal(PasswordScreeningFailureReasons.RateLimited, notVerified.Tags["reason"]);
     }
 

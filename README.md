@@ -59,6 +59,8 @@ Full technical documentation is located in [docs/technical.md](https://github.co
 - optional response caching, cache metrics, and cache memory sizing
 - building, testing, live tests, and quality gates
 
+Release history is tracked in [CHANGELOG.md](https://github.com/aotkidych/BreachScreening/blob/main/CHANGELOG.md).
+
 ## BreachScreening Ecosystem
 
 | Package | Purpose | NuGet |

@@ -79,7 +79,7 @@ public sealed class RateLimitingPipelineIntegrationTests
 
         var notVerified = Assert.Single(
             capture.LongMeasurements,
-            measurement => measurement.Name == "password_screening.not_verified");
+            measurement => measurement.Name == "hibp_password_screening.not_verified");
         Assert.Equal(PasswordScreeningFailureReasons.Unavailable, notVerified.Tags["reason"]);
     }
 
@@ -223,12 +223,12 @@ public sealed class RateLimitingPipelineIntegrationTests
         Assert.Equal(4, handler.CallCount);
         Assert.Equal(
             12,
-            capture.LongMeasurements.Count(measurement => measurement.Name == "password_screening.requests"));
+            capture.LongMeasurements.Count(measurement => measurement.Name == "hibp_password_screening.requests"));
         Assert.Equal(
             12,
-            capture.DoubleMeasurements.Count(measurement => measurement.Name == "password_screening.duration"));
+            capture.DoubleMeasurements.Count(measurement => measurement.Name == "hibp_password_screening.duration"));
         var notVerified = capture.LongMeasurements
-            .Where(measurement => measurement.Name == "password_screening.not_verified")
+            .Where(measurement => measurement.Name == "hibp_password_screening.not_verified")
             .ToList();
         Assert.Equal(8, notVerified.Count);
         Assert.All(notVerified, measurement =>

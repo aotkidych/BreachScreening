@@ -15,15 +15,15 @@ public sealed class HibpPasswordScreeningMetricsTests
         Assert.Equal(3, capture.PublishedInstruments.Count);
         Assert.Contains(capture.PublishedInstruments, i =>
             i.MeterName == HibpPasswordScreeningDiagnostics.MeterName
-            && i.Name == "password_screening.requests"
+            && i.Name == "hibp_password_screening.requests"
             && i.Unit == "{request}");
         Assert.Contains(capture.PublishedInstruments, i =>
             i.MeterName == HibpPasswordScreeningDiagnostics.MeterName
-            && i.Name == "password_screening.duration"
+            && i.Name == "hibp_password_screening.duration"
             && i.Unit == "s");
         Assert.Contains(capture.PublishedInstruments, i =>
             i.MeterName == HibpPasswordScreeningDiagnostics.MeterName
-            && i.Name == "password_screening.not_verified"
+            && i.Name == "hibp_password_screening.not_verified"
             && i.Unit == "{request}");
     }
 
@@ -40,21 +40,21 @@ public sealed class HibpPasswordScreeningMetricsTests
 
         var request = Assert.Single(
             capture.LongMeasurements,
-            m => m.Name == "password_screening.requests");
+            m => m.Name == "hibp_password_screening.requests");
         Assert.Equal(1, request.Value);
         Assert.Equal("sha1", request.Tags["algorithm"]);
         Assert.Equal("breached", request.Tags["outcome"]);
 
         var duration = Assert.Single(
             capture.DoubleMeasurements,
-            m => m.Name == "password_screening.duration");
+            m => m.Name == "hibp_password_screening.duration");
         Assert.Equal(1.5, duration.Value);
         Assert.Equal("sha1", duration.Tags["algorithm"]);
         Assert.Equal("breached", duration.Tags["outcome"]);
 
         Assert.DoesNotContain(
             capture.LongMeasurements,
-            m => m.Name == "password_screening.not_verified");
+            m => m.Name == "hibp_password_screening.not_verified");
     }
 
     [Fact]
@@ -70,21 +70,21 @@ public sealed class HibpPasswordScreeningMetricsTests
 
         var request = Assert.Single(
             capture.LongMeasurements,
-            m => m.Name == "password_screening.requests");
+            m => m.Name == "hibp_password_screening.requests");
         Assert.Equal(1, request.Value);
         Assert.Equal("ntlm", request.Tags["algorithm"]);
         Assert.Equal("not_breached", request.Tags["outcome"]);
 
         var duration = Assert.Single(
             capture.DoubleMeasurements,
-            m => m.Name == "password_screening.duration");
+            m => m.Name == "hibp_password_screening.duration");
         Assert.Equal(0.25, duration.Value);
         Assert.Equal("ntlm", duration.Tags["algorithm"]);
         Assert.Equal("not_breached", duration.Tags["outcome"]);
 
         Assert.DoesNotContain(
             capture.LongMeasurements,
-            m => m.Name == "password_screening.not_verified");
+            m => m.Name == "hibp_password_screening.not_verified");
     }
 
     [Theory]
@@ -104,21 +104,21 @@ public sealed class HibpPasswordScreeningMetricsTests
 
         var request = Assert.Single(
             capture.LongMeasurements,
-            m => m.Name == "password_screening.requests");
+            m => m.Name == "hibp_password_screening.requests");
         Assert.Equal(1, request.Value);
         Assert.Equal("ntlm", request.Tags["algorithm"]);
         Assert.Equal("not_verified", request.Tags["outcome"]);
 
         var duration = Assert.Single(
             capture.DoubleMeasurements,
-            m => m.Name == "password_screening.duration");
+            m => m.Name == "hibp_password_screening.duration");
         Assert.Equal(0.5, duration.Value);
         Assert.Equal("ntlm", duration.Tags["algorithm"]);
         Assert.Equal("not_verified", duration.Tags["outcome"]);
 
         var notVerified = Assert.Single(
             capture.LongMeasurements,
-            m => m.Name == "password_screening.not_verified");
+            m => m.Name == "hibp_password_screening.not_verified");
         Assert.Equal(1, notVerified.Value);
         Assert.Equal("ntlm", notVerified.Tags["algorithm"]);
         Assert.Equal(reason, notVerified.Tags["reason"]);
@@ -139,14 +139,14 @@ public sealed class HibpPasswordScreeningMetricsTests
 
         Assert.Equal(
             3,
-            capture.LongMeasurements.Count(m => m.Name == "password_screening.requests"));
+            capture.LongMeasurements.Count(m => m.Name == "hibp_password_screening.requests"));
         Assert.Equal(
             3,
-            capture.DoubleMeasurements.Count(m => m.Name == "password_screening.duration"));
+            capture.DoubleMeasurements.Count(m => m.Name == "hibp_password_screening.duration"));
 
         var notVerified = Assert.Single(
             capture.LongMeasurements,
-            m => m.Name == "password_screening.not_verified");
+            m => m.Name == "hibp_password_screening.not_verified");
         Assert.Equal("ntlm", notVerified.Tags["algorithm"]);
         Assert.Equal(PasswordScreeningFailureReasons.Timeout, notVerified.Tags["reason"]);
     }

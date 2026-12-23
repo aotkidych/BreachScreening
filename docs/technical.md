@@ -218,9 +218,11 @@ With `AllowAndRequireChange`, `NotVerified` calls `SetChangeRequired(user, true)
 
 The HIBP provider emits metrics on the `HibpPasswordScreeningDiagnostics.MeterName` meter (`BreachScreening.Password.Hibp`). Metrics are collected only when you subscribe to the meter; there is no library-level enable switch:
 
-- `password_screening.requests` — counter, tags `algorithm`, `outcome`
-- `password_screening.duration` — histogram in seconds, tags `algorithm`, `outcome`
-- `password_screening.not_verified` — counter, tags `algorithm`, `reason` (`timeout`, `unavailable`, `invalid_response`, `rate_limited`)
+- `hibp_password_screening.requests` — counter, tags `algorithm`, `outcome`
+- `hibp_password_screening.duration` — histogram in seconds, tags `algorithm`, `outcome`
+- `hibp_password_screening.not_verified` — counter, tags `algorithm`, `reason` (`timeout`, `unavailable`, `invalid_response`, `rate_limited`)
+
+These are **HIBP provider-level** metrics. If a fallback provider later resolves a HIBP `NotVerified` result to `Breached` or `NotBreached`, the HIBP `not_verified` counter still increments while the end-to-end composite outcome differs.
 
 When the optional cache package is registered, it also emits `hibp_range_cache.*` metrics on its own meter `HibpRangeCacheDiagnostics.MeterName` (`BreachScreening.Password.Hibp.Cache`); subscribe to that meter separately (see [Cache metrics](#cache-metrics)).
 
