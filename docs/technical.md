@@ -4,6 +4,12 @@ BreachScreening is a .NET library for checking whether passwords appear in known
 
 The HIBP provider uses the [Have I Been Pwned Pwned Passwords API](https://haveibeenpwned.com/API/v3#PwnedPasswords). Password breach data is provided by [Have I Been Pwned](https://haveibeenpwned.com/); this project is not affiliated with or endorsed by Have I Been Pwned.
 
+## How k-anonymity works
+
+![K-anonymity password screening flow](k-anonymity.svg)
+
+BreachScreening hashes the password locally, sends only the five-character SHA-1 prefix to the HIBP range API, and compares the returned suffixes locally. The password and full hash never leave the application.
+
 ## Package architecture
 
 BreachScreening is split into four packages around a provider-agnostic core: the HIBP provider implements `IPasswordScreeningProvider`, the core composes providers through `CompositePasswordScreeningService`, the optional cache package adds an HTTP handler and FusionCache layer, and the Identity package integrates screening into `IPasswordValidator<TUser>`.

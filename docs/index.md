@@ -24,6 +24,8 @@ BreachScreening is the library built around those questions.
 
 BreachScreening checks passwords against the [Have I Been Pwned Pwned Passwords API](https://haveibeenpwned.com/API/v3#PwnedPasswords) using **k-anonymity**. The password is hashed locally, and only the first five hash characters are sent to HIBP; the response is matched locally. The password and full hash never leave the process.
 
+![K-anonymity password screening flow](k-anonymity.svg)
+
 The core screening contract is provider-agnostic, and the ASP.NET Core Identity integration registers as an `IPasswordValidator<TUser>` so breached-password checks participate in the normal Identity flows: registration, password changes, password resets, and password validation.
 
 This supports the compromised-password blocklist check described in [NIST SP 800-63B-4 §3.1.1.2](https://pages.nist.gov/800-63-4/sp800-63b.html), though using this library alone does not make an application fully NIST-compliant.
