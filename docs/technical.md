@@ -548,6 +548,15 @@ Filter by the `fusioncache.cache.name` tag (`BreachScreening.Password.Hibp.Range
 
 ## Building and testing locally
 
+The MVC sample references the published `BreachScreening.*` NuGet packages (`BreachScreeningPackageVersion` in the sample `.csproj`) rather than local project references. After a new package version is published and available on NuGet.org, sync the sample to the current `HEAD` tag:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\eng\update-sample-package-version.ps1 -DryRun
+powershell -NoProfile -ExecutionPolicy Bypass -File .\eng\update-sample-package-version.ps1
+```
+
+The script strips the leading `v` from the tag (for example `v1.0.0` → `1.0.0`, or `v1.0.1` → `1.0.1`), validates SemVer, and updates the sample project. Pass `-Tag v1.0.0` to select a specific tag or `-WhatIf` to preview. Run it only after the package version is published; otherwise sample restore will fail.
+
 Requires the .NET 10 SDK. From the repository root:
 
 ```powershell
