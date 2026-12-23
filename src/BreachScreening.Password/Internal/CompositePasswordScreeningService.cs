@@ -5,10 +5,12 @@ namespace BreachScreening.Password.Internal;
 /// <see cref="IPasswordScreeningService"/>.
 /// </summary>
 /// <remarks>
-/// Providers are invoked in registration order. The first <see cref="PasswordScreeningStatus.Breached"/>
-/// result is returned immediately. If no provider reports a breach, the first
-/// <see cref="PasswordScreeningStatus.NotVerified"/> result is returned; otherwise the password is
-/// reported as not breached.
+/// Providers are invoked in registration order as a priority chain: the first provider
+/// returning <see cref="PasswordScreeningStatus.Breached"/> or
+/// <see cref="PasswordScreeningStatus.NotBreached"/> result is returned immediately.
+/// Later providers are consulted only when earlier providers return
+/// <see cref="PasswordScreeningStatus.NotVerified"/>. If every provider returns
+/// <see cref="PasswordScreeningStatus.NotVerified"/>, the first failure result is returned.
 /// </remarks>
 internal sealed class CompositePasswordScreeningService : IPasswordScreeningService
 {
@@ -65,7 +67,7 @@ internal sealed class CompositePasswordScreeningService : IPasswordScreeningServ
                     firstNotVerified ??= result;
                     break;
                 case PasswordScreeningStatus.NotBreached:
-                    break;
+                    return result;
                 default:
                     throw new InvalidOperationException(
                         $"Password screening provider returned unsupported status '{result.Status}'.");

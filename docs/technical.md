@@ -53,12 +53,27 @@ var result = await screeningService.ScreenAsync(
 
 ## Provider composition
 
-`IPasswordScreeningProvider` marks a screening implementation that can be combined with others. `CompositePasswordScreeningService` implements `IPasswordScreeningService` and injects `IEnumerable<IPasswordScreeningProvider>`, invoking providers in registration order:
+`IPasswordScreeningProvider` marks a screening implementation that can be combined with others. `CompositePasswordScreeningService` implements `IPasswordScreeningService` and injects `IEnumerable<IPasswordScreeningProvider>`, invoking providers in registration order as a priority chain:
 
-- The first provider that returns `Breached` short-circuits the pipeline and its result (including `Occurrences`) is returned.
-- If no provider reports a breach, the first `NotVerified` result is returned so the Identity `NotVerifiedBehavior` policy still applies.
-- If every provider reports `NotBreached`, the result is `NotBreached`.
+- The first provider returning `Breached` or `NotBreached` is terminal; its result (including `Occurrences`) is returned immediately and later providers are not called.
+- Later providers are consulted only when earlier providers return `NotVerified`.
+- If every provider returns `NotVerified`, the first `NotVerified` result is returned so the Identity `NotVerifiedBehavior` policy still applies.
 - Caller cancellation and provider exceptions propagate; at least one provider must be registered or construction throws `ArgumentException`.
+
+With two providers registered as HIBP (`P1`) then `P2` (fallback):
+
+```text
+Providers in registration order: HIBP (P1) → P2 (fallback)
+
+HIBP Breached     → Breached       (P2 skipped)
+HIBP NotBreached  → NotBreached    (P2 skipped)
+HIBP NotVerified  → P2:
+                      Breached    → Breached
+                      NotBreached → NotBreached
+                      NotVerified → NotVerified (HIBP's failure reason)
+```
+
+`P2` = second registered `IPasswordScreeningProvider`.
 
 `AddHibpPasswordScreening` registers its implementation as `IPasswordScreeningProvider` and calls `AddPasswordScreening()`, which registers `CompositePasswordScreeningService` as `IPasswordScreeningService` via `TryAddTransient` (idempotent; it does not override an already-registered `IPasswordScreeningService`). Additional provider packages only need to register their implementation as `IPasswordScreeningProvider` and call `AddPasswordScreening()`:
 
@@ -75,7 +90,88 @@ services.AddHibpPasswordScreening(options =>
 services.AddPasswordScreening(); // optional/idempotent; also called by AddHibpPasswordScreening
 ```
 
-Registration order controls short-circuiting: register a fast local provider before HIBP to avoid outbound requests for known local breaches, or after HIBP if HIBP should be queried first.
+Registration order controls priority and fallback: register HIBP first and a local provider after it to use local only when HIBP returns `NotVerified`; register a fast local provider first if it should short-circuit HIBP for known local breaches. Because the first `NotBreached` is terminal, a fallback provider after HIBP is not consulted when HIBP successfully reports `NotBreached`.
+
+### Creating and registering a custom provider
+
+Implement `IPasswordScreeningProvider` (which extends `IPasswordScreeningService`) and register it as `IPasswordScreeningProvider` — not directly as `IPasswordScreeningService`. Simplest example using precomputed SHA-256 hashes from a local file or database:
+
+```csharp
+using System.Security.Cryptography;
+using System.Text;
+using BreachScreening.Password;
+
+public sealed class CustomPasswordScreeningProvider(IEnumerable<string> knownSha256Hashes)
+    : IPasswordScreeningProvider
+{
+    private readonly HashSet<string> _hashes =
+        new(knownSha256Hashes, StringComparer.OrdinalIgnoreCase);
+
+    public Task<PasswordScreeningResult> ScreenAsync(
+        PasswordScreeningContext context,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        byte[] passwordBytes = Encoding.UTF8.GetBytes(context.Password);
+        try
+        {
+            string hash = Convert.ToHexString(SHA256.HashData(passwordBytes));
+            PasswordScreeningResult result = _hashes.Contains(hash)
+                ? PasswordScreeningResult.Breached(1)
+                : PasswordScreeningResult.NotBreached;
+
+            return Task.FromResult(result);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(passwordBytes);
+        }
+    }
+}
+```
+
+Register the provider instance and ensure the composite service is available:
+
+```csharp
+services.AddSingleton<IPasswordScreeningProvider>(
+    new CustomPasswordScreeningProvider(knownSha256Hashes));
+
+// Register HIBP before the custom provider for fallback (custom runs only on HIBP NotVerified).
+services.AddHibpPasswordScreening(options =>
+{
+    options.BaseAddress = new Uri("https://api.pwnedpasswords.com/");
+    options.UserAgent = "MyApp/1.0";
+});
+
+services.AddPasswordScreening(); // idempotent; also called by AddHibpPasswordScreening
+```
+
+For a reusable provider package, wrap that pattern in an extension method:
+
+```csharp
+public static IServiceCollection AddCustomPasswordScreening(
+    this IServiceCollection services,
+    IEnumerable<string> knownSha256Hashes)
+{
+    ArgumentNullException.ThrowIfNull(services);
+    ArgumentNullException.ThrowIfNull(knownSha256Hashes);
+
+    services.AddSingleton<IPasswordScreeningProvider>(
+        new CustomPasswordScreeningProvider(knownSha256Hashes));
+    services.AddPasswordScreening();
+    return services;
+}
+```
+
+Provider checklist:
+
+- Honor `cancellationToken` and return a non-null `PasswordScreeningResult`.
+- Return `Breached(occurrences)` or `NotBreached` when screening completes; return `NotVerified(failureReason)` for expected failures (missing file, DB unavailable, timeout, etc.) so fallback and Identity policy work.
+- Do not log or persist `context.Password`; hash locally before lookup.
+- Register with the lifetime that matches its dependencies; a singleton provider must not capture scoped services.
+- Registration order is priority order: before HIBP to short-circuit on `Breached` or `NotBreached`, after HIBP to act as fallback when HIBP returns `NotVerified`.
 
 Passwords are limited to `PasswordScreeningContext.MaxPasswordLength` characters (1,024). Longer values are rejected by `PasswordScreeningContext` with `ArgumentOutOfRangeException`; the Identity validator rejects them with error code `PasswordTooLong` without calling the screening service.
 

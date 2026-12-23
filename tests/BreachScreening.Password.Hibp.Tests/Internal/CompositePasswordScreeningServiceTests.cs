@@ -14,7 +14,8 @@ public sealed class CompositePasswordScreeningServiceTests
     [Fact]
     public async Task ScreenAsync_ReturnsFirstBreachedResult_AndShortCircuitsLaterProviders()
     {
-        var first = new StubProvider(PasswordScreeningResult.NotBreached);
+        var first = new StubProvider(
+            PasswordScreeningResult.NotVerified(PasswordScreeningFailureReasons.Unavailable));
         var second = new StubProvider(PasswordScreeningResult.Breached(42));
         var third = new StubProvider(PasswordScreeningResult.Breached(7));
         var service = new CompositePasswordScreeningService([first, second, third]);
@@ -32,31 +33,32 @@ public sealed class CompositePasswordScreeningServiceTests
     }
 
     [Fact]
-    public async Task ScreenAsync_ReturnsNotBreached_WhenAllProvidersReportNotBreached()
+    public async Task ScreenAsync_ReturnsFirstNotBreached_AndShortCircuitsLaterProviders()
     {
         var first = new StubProvider(PasswordScreeningResult.NotBreached);
-        var second = new StubProvider(PasswordScreeningResult.NotBreached);
-        var service = new CompositePasswordScreeningService([first, second]);
+        var second = new StubProvider(PasswordScreeningResult.Breached(42));
+        var third = new StubProvider(PasswordScreeningResult.NotVerified(PasswordScreeningFailureReasons.Unavailable));
+        var service = new CompositePasswordScreeningService([first, second, third]);
 
         PasswordScreeningResult result = await service.ScreenAsync(
             new PasswordScreeningContext(Password));
 
         Assert.Same(PasswordScreeningResult.NotBreached, result);
         Assert.Equal(1, first.CallCount);
-        Assert.Equal(1, second.CallCount);
+        Assert.Equal(0, second.CallCount);
+        Assert.Equal(0, third.CallCount);
     }
 
     [Fact]
-    public async Task ScreenAsync_ReturnsFirstNotVerified_WhenNoProviderReportsBreach()
+    public async Task ScreenAsync_ReturnsFirstNotVerified_WhenAllProvidersAreNotVerified()
     {
-        var first = new StubProvider(PasswordScreeningResult.NotBreached);
         PasswordScreeningResult unavailable =
             PasswordScreeningResult.NotVerified(PasswordScreeningFailureReasons.Unavailable);
         PasswordScreeningResult timeout =
             PasswordScreeningResult.NotVerified(PasswordScreeningFailureReasons.Timeout);
-        var second = new StubProvider(unavailable);
-        var third = new StubProvider(timeout);
-        var service = new CompositePasswordScreeningService([first, second, third]);
+        var first = new StubProvider(unavailable);
+        var second = new StubProvider(timeout);
+        var service = new CompositePasswordScreeningService([first, second]);
 
         PasswordScreeningResult result = await service.ScreenAsync(
             new PasswordScreeningContext(Password));
@@ -64,7 +66,6 @@ public sealed class CompositePasswordScreeningServiceTests
         Assert.Same(unavailable, result);
         Assert.Equal(1, first.CallCount);
         Assert.Equal(1, second.CallCount);
-        Assert.Equal(1, third.CallCount);
     }
 
     [Fact]
