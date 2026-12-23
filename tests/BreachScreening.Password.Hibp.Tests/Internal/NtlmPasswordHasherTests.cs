@@ -11,6 +11,9 @@ public sealed class NtlmPasswordHasherTests
     [InlineData("123456", "32ED87BDB5FDC5E9CBA88547376818D4")]
     [InlineData("Password", "A4F49C406510BDCAB6824EE7C30FD852")]
     [InlineData("pässwörd", "0553152250AC01ADB4213CB9938663E4")]
+    [InlineData("\u5bc6\u7801", "F900556F89880C4084E3C644C6C20B9C")]
+    [InlineData("\U0001F510", "73B0DE092278D86BD6AAF3FD92F577C3")]
+    [InlineData("p\u00e4ssw\u00f6rd\U0001F600", "A395E2E215E896A8EC4B1657B229F081")]
     public void ComputeHashHex_ReturnsExpectedUppercaseNtlmHex(string password, string expected)
     {
         var hasher = new NtlmPasswordHasher();
@@ -18,7 +21,8 @@ public sealed class NtlmPasswordHasherTests
         string actual = hasher.ComputeHashHex(password);
 
         Assert.Equal(expected, actual);
-        Assert.Equal(NtlmPasswordHasher.HashHexLength, actual.Length);
+        Assert.Equal(32, actual.Length);
+        Assert.Equal(32, NtlmPasswordHasher.HashHexLength);
     }
 
     [Fact]
@@ -26,6 +30,8 @@ public sealed class NtlmPasswordHasherTests
     {
         var hasher = new NtlmPasswordHasher();
 
-        Assert.Throws<ArgumentNullException>(() => hasher.ComputeHashHex(null!));
+        var exception = Assert.Throws<ArgumentNullException>(() => hasher.ComputeHashHex(null!));
+
+        Assert.Equal("password", exception.ParamName);
     }
 }

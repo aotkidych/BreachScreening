@@ -1,4 +1,6 @@
 using System.Net;
+using System.Reflection;
+using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Threading.RateLimiting;
 using BreachScreening.Password;
@@ -145,6 +147,166 @@ public sealed class HibpRateLimitingTests
         Assert.Equal(PasswordScreeningStatus.Breached, first.Status);
         Assert.Equal(PasswordScreeningStatus.Breached, second.Status);
         Assert.Equal(2, handler.CallCount);
+    }
+
+    [Fact]
+    public void HibpOutboundRateLimiter_ThrowsArgumentNullException_WhenOptionsIsNull()
+    {
+        Assert.Throws<ArgumentNullException>(
+            () => new HibpOutboundRateLimiter(null!));
+    }
+
+    [Fact]
+    public async Task AcquireAsync_ReturnsRejectedLease_WhenTokenIsExhaustedAndQueueLimitIsZero()
+    {
+        var options = new HibpPasswordScreeningOptions
+        {
+            BaseAddress = new Uri("https://api.pwnedpasswords.com/"),
+            RateLimiting = new HibpRateLimitingOptions
+            {
+                Enabled = true,
+                TokenLimit = 1,
+                TokensPerPeriod = 1,
+                ReplenishmentPeriod = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            }
+        };
+        using var limiter = new HibpOutboundRateLimiter(options);
+
+        using RateLimitLease first = Assert.IsAssignableFrom<RateLimitLease>(
+            await limiter.AcquireAsync(CancellationToken.None));
+        RateLimitLease? second = await limiter.AcquireAsync(CancellationToken.None);
+
+        Assert.True(first.IsAcquired);
+        Assert.NotNull(second);
+        Assert.False(second.IsAcquired);
+        second.Dispose();
+    }
+
+    [Fact]
+    public async Task AcquireAsync_RejectsImmediately_WhenQueueLimitIsReached()
+    {
+        var options = new HibpPasswordScreeningOptions
+        {
+            BaseAddress = new Uri("https://api.pwnedpasswords.com/"),
+            RateLimiting = new HibpRateLimitingOptions
+            {
+                Enabled = true,
+                TokenLimit = 1,
+                TokensPerPeriod = 1,
+                ReplenishmentPeriod = TimeSpan.FromMinutes(1),
+                QueueLimit = 1
+            }
+        };
+        using var limiter = new HibpOutboundRateLimiter(options);
+        using RateLimitLease first = Assert.IsAssignableFrom<RateLimitLease>(
+            await limiter.AcquireAsync(CancellationToken.None));
+        using var queuedCts = new CancellationTokenSource();
+
+        ValueTask<RateLimitLease?> queued = limiter.AcquireAsync(queuedCts.Token);
+        Assert.False(queued.IsCompleted);
+
+        RateLimitLease? rejected = await limiter.AcquireAsync(CancellationToken.None);
+        Assert.NotNull(rejected);
+        Assert.False(rejected.IsAcquired);
+        rejected.Dispose();
+
+        await queuedCts.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await queued);
+    }
+
+    [Fact]
+    public async Task AcquireAsync_ReplenishesTokensAutomatically()
+    {
+        var options = new HibpPasswordScreeningOptions
+        {
+            BaseAddress = new Uri("https://api.pwnedpasswords.com/"),
+            RateLimiting = new HibpRateLimitingOptions
+            {
+                Enabled = true,
+                TokenLimit = 1,
+                TokensPerPeriod = 1,
+                ReplenishmentPeriod = TimeSpan.FromMilliseconds(50),
+                QueueLimit = 0
+            }
+        };
+        using var limiter = new HibpOutboundRateLimiter(options);
+
+        using RateLimitLease first = Assert.IsAssignableFrom<RateLimitLease>(
+            await limiter.AcquireAsync(CancellationToken.None));
+        Assert.True(first.IsAcquired);
+
+        await Task.Delay(TimeSpan.FromMilliseconds(300));
+
+        RateLimitLease? second = await limiter.AcquireAsync(CancellationToken.None);
+        Assert.NotNull(second);
+        Assert.True(second.IsAcquired);
+        second.Dispose();
+    }
+
+    [Fact]
+    public async Task HibpRateLimitingHandler_ThrowsWithoutConsumingToken_WhenRequestIsNull()
+    {
+        var options = new HibpPasswordScreeningOptions
+        {
+            BaseAddress = new Uri("https://api.pwnedpasswords.com/"),
+            RateLimiting = new HibpRateLimitingOptions
+            {
+                Enabled = true,
+                TokenLimit = 1,
+                TokensPerPeriod = 1,
+                ReplenishmentPeriod = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            }
+        };
+        using var limiter = new HibpOutboundRateLimiter(options);
+        var inner = new StubHttpMessageHandler(_ => Ok($"{Sha1Suffix}:1"));
+        var handler = new HibpRateLimitingHandler(limiter)
+        {
+            InnerHandler = inner
+        };
+
+        var exception = await Assert.ThrowsAsync<ArgumentNullException>(
+            () => InvokeSendAsync(handler, null));
+
+        Assert.Equal("request", exception.ParamName);
+
+        using var invoker = new HttpMessageInvoker(handler);
+        using var request = new HttpRequestMessage(
+            HttpMethod.Get,
+            new Uri("https://api.pwnedpasswords.com/range/ABCDE"));
+        using HttpResponseMessage response = await invoker.SendAsync(
+            request,
+            CancellationToken.None);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(1, inner.CallCount);
+    }
+
+    private static async Task<HttpResponseMessage> InvokeSendAsync(
+        DelegatingHandler handler,
+        HttpRequestMessage? request)
+    {
+        MethodInfo method = typeof(DelegatingHandler).GetMethod(
+            "SendAsync",
+            BindingFlags.Instance | BindingFlags.NonPublic,
+            binder: null,
+            types: [typeof(HttpRequestMessage), typeof(CancellationToken)],
+            modifiers: null)
+            ?? throw new InvalidOperationException("DelegatingHandler.SendAsync not found.");
+
+        try
+        {
+            var task = (Task<HttpResponseMessage>)method.Invoke(
+                handler,
+                [request!, CancellationToken.None])!;
+            return await task;
+        }
+        catch (TargetInvocationException ex) when (ex.InnerException is not null)
+        {
+            ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
+            throw;
+        }
     }
 
     private static ServiceProvider CreateProvider(

@@ -13,11 +13,10 @@ public sealed class PasswordScreeningValidatorServiceCollectionExtensionsTests
     {
         IServiceCollection? services = null;
 
-        Assert.Throws<ArgumentNullException>(() =>
+        var exception = Assert.Throws<ArgumentNullException>(() =>
             services!.AddPasswordScreeningValidator<TestUser>());
 
-        Assert.Throws<ArgumentNullException>(() =>
-            services!.AddPasswordScreeningValidator<TestUser>(_ => { }));
+        Assert.Equal("services", exception.ParamName);
     }
 
     [Fact]
@@ -56,12 +55,26 @@ public sealed class PasswordScreeningValidatorServiceCollectionExtensionsTests
     }
 
     [Fact]
+    public void AddPasswordScreeningValidator_WithConfigureOptions_ThrowsArgumentNullException_WhenServicesIsNull()
+    {
+        IServiceCollection? services = null;
+
+        var exception = Assert.Throws<ArgumentNullException>(() =>
+            services!.AddPasswordScreeningValidator<TestUser>(_ => { }));
+
+        Assert.Equal("services", exception.ParamName);
+    }
+
+    [Fact]
     public void AddPasswordScreeningValidator_WithConfigureOptions_ThrowsArgumentNullException_WhenConfigureOptionsIsNull()
     {
         var services = new ServiceCollection();
 
-        Assert.Throws<ArgumentNullException>(() =>
+        var exception = Assert.Throws<ArgumentNullException>(() =>
             services.AddPasswordScreeningValidator<TestUser>(null!));
+
+        Assert.Equal("configureOptions", exception.ParamName);
+        Assert.Empty(services);
     }
 
     [Fact]
@@ -214,6 +227,14 @@ public sealed class PasswordScreeningValidatorServiceCollectionExtensionsTests
         using ServiceProvider provider = services.BuildServiceProvider();
 
         Assert.Single(provider.GetServices<IPasswordValidator<TestUser>>());
+        IValidateOptions<PasswordScreeningValidatorOptions>[] optionsValidators =
+            provider.GetServices<IValidateOptions<PasswordScreeningValidatorOptions>>().ToArray();
+        Assert.Single(
+            optionsValidators,
+            validator => validator is PasswordScreeningValidatorOptionsValidator);
+        Assert.Single(
+            optionsValidators,
+            validator => validator is PasswordScreeningUserStateValidator<TestUser>);
     }
 
     private sealed class TestUser

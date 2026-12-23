@@ -592,5 +592,6 @@ dotnet test tests/BreachScreening.Password.Hibp.Tests/BreachScreening.Password.H
 - **Mutation testing**: Stryker.NET runs from the manual/weekly `Mutation Tests` workflow (`.github/workflows/mutation.yml`), not on PRs:
   ```powershell
   dotnet tool install dotnet-stryker --version 5.2.0 --tool-path .dotnet-tools
-  .\.dotnet-tools\dotnet-stryker --solution BreachScreening.slnx --configuration Release --reporter cleartext --break-at 0
+  .\.dotnet-tools\dotnet-stryker --config-file stryker-config.json
   ```
+  `stryker-config.json` restricts mutation testing to `src/BreachScreening.Password*` library code; samples, tests, eng scripts, generated files, and build outputs are excluded so the score reflects library behavior rather than demo/sample code.

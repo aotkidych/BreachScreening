@@ -47,8 +47,9 @@ public sealed class PasswordScreeningValidatorOptionsValidatorTests
         ValidateOptionsResult result = validator.Validate(null, options);
 
         Assert.True(result.Failed);
-        Assert.Contains("PasswordScreeningValidatorOptions", result.FailureMessage);
-        Assert.Contains("NotVerifiedBehavior", result.FailureMessage);
+        Assert.Equal(
+            "PasswordScreeningValidatorOptions.NotVerifiedBehavior must be a defined PasswordScreeningNotVerifiedBehavior value.",
+            result.FailureMessage);
     }
 
     [Fact]
@@ -73,5 +74,8 @@ public sealed class PasswordScreeningValidatorOptionsValidatorTests
             () => PasswordScreeningValidatorOptionsValidator.Validate(options));
 
         Assert.Equal("NotVerifiedBehavior", exception.ParamName);
+        Assert.StartsWith(
+            "NotVerifiedBehavior must be a defined PasswordScreeningNotVerifiedBehavior value.",
+            exception.Message);
     }
 }

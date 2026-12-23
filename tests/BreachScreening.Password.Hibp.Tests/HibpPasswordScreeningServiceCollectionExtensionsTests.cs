@@ -21,12 +21,14 @@ public sealed class HibpPasswordScreeningServiceCollectionExtensionsTests
     {
         IServiceCollection? services = null;
 
-        Assert.Throws<ArgumentNullException>(() =>
+        var exception = Assert.Throws<ArgumentNullException>(() =>
             services!.AddHibpPasswordScreening(options =>
             {
                 options.BaseAddress = new Uri("https://api.pwnedpasswords.com/");
                 options.UserAgent = "MyApp/1.0";
             }));
+
+        Assert.Equal("services", exception.ParamName);
     }
 
     [Fact]
@@ -34,8 +36,11 @@ public sealed class HibpPasswordScreeningServiceCollectionExtensionsTests
     {
         var services = new ServiceCollection();
 
-        Assert.Throws<ArgumentNullException>(() =>
+        var exception = Assert.Throws<ArgumentNullException>(() =>
             services.AddHibpPasswordScreening(null!));
+
+        Assert.Equal("configureOptions", exception.ParamName);
+        Assert.Empty(services);
     }
 
     [Fact]

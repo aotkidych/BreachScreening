@@ -24,4 +24,4 @@ jobs:
         run: dotnet tool install dotnet-stryker --version 5.2.0 --tool-path .dotnet-tools
 
       - name: Run mutation tests
-        run: ./.dotnet-tools/dotnet-stryker --solution BreachScreening.slnx --configuration Release --reporter cleartext --break-at 0
+        run: ./.dotnet-tools/dotnet-stryker --config-file stryker-config.json --solution BreachScreening.slnx --configuration Release --reporter cleartext --break-at 0

@@ -62,14 +62,19 @@ public sealed class HibpPasswordScreeningOptions
 
     private static string CreateDefaultUserAgent()
     {
-        var assembly = typeof(HibpPasswordScreeningOptions).Assembly;
-        string name = assembly.GetName().Name ?? "BreachScreening.Password.Hibp";
-        Version? version = assembly.GetName().Version;
+        var assemblyName = typeof(HibpPasswordScreeningOptions).Assembly.GetName();
 
-        return version is { Build: >= 0 }
-            ? $"{name}/{version.ToString(3)}"
-            : version is not null
-                ? $"{name}/{version.ToString(2)}"
-                : $"{name}/1.0";
+        return FormatUserAgent(assemblyName.Name, assemblyName.Version);
+    }
+
+    internal static string FormatUserAgent(string? name, Version? version)
+    {
+        string resolvedName = name ?? "BreachScreening.Password.Hibp";
+
+        return version is null
+            ? $"{resolvedName}/1.0"
+            : version.Build >= 0
+                ? $"{resolvedName}/{version.ToString(3)}"
+                : $"{resolvedName}/{version.ToString(2)}";
     }
 }

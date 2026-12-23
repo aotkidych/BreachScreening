@@ -429,3 +429,7 @@ samples/**/*.db
 samples/**/*.db-wal
 samples/**/*.db-shm
 samples/**/*.db-journal
+
+# Local tool installation / mutation reports
+.dotnet-tools/
+StrykerOutput/

@@ -496,6 +496,93 @@ public sealed class CachingHibpRangeHandlerTests
         Assert.Equal("\"etag-a\"", inner.IfNoneMatches[1]);
     }
 
+    [Fact]
+    public async Task SendAsync_SendsBothEtagAndLastModified_WhenCachedEntryHasBothValidators()
+    {
+        var lastModified = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
+        var services = new ServiceCollection();
+        services.AddHibpRangeCache();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        var cacheProvider = provider.GetRequiredService<IFusionCacheProvider>();
+        var cache = cacheProvider.GetCache(HibpRangeCacheOptions.CacheName);
+        var inner = new StubHttpMessageHandler((index, _) => index == 0
+            ? OkWithBothValidators("Alpha:1", "\"etag-a\"", lastModified)
+            : new HttpResponseMessage(HttpStatusCode.NotModified));
+        var handler = new CachingHibpRangeHandler(cacheProvider)
+        {
+            InnerHandler = inner
+        };
+        using var client = new HttpClient(handler);
+        var uri = new Uri("https://example.com/range/ABCDE");
+
+        string firstBody = await SendAsync(client, uri, addPadding: false);
+        string secondBody = await SendAsync(client, uri, addPadding: false);
+
+        Assert.Equal("Alpha:1", firstBody);
+        Assert.Equal("Alpha:1", secondBody);
+        Assert.Equal(2, inner.CallCount);
+        Assert.Null(inner.IfNoneMatches[0]);
+        Assert.Equal("\"etag-a\"", inner.IfNoneMatches[1]);
+        Assert.Null(inner.IfModifiedSinces[0]);
+        Assert.Equal(lastModified, inner.IfModifiedSinces[1]);
+
+        HibpRangeCacheEntry? entry = await cache.GetOrDefaultAsync<HibpRangeCacheEntry?>(
+            $"{HibpRangeCacheOptions.DefaultKeyPrefix}{uri.AbsoluteUri}|false",
+            defaultValue: null);
+        Assert.NotNull(entry);
+        Assert.Equal("\"etag-a\"", entry.ETag);
+        Assert.Equal(lastModified, entry.LastModified);
+    }
+
+    [Fact]
+    public async Task SendAsync_UsesAddPaddingHeaderValuesInCacheKey()
+    {
+        var services = new ServiceCollection();
+        services.AddHibpRangeCache();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        var cacheProvider = provider.GetRequiredService<IFusionCacheProvider>();
+        var cache = cacheProvider.GetCache(HibpRangeCacheOptions.CacheName);
+        var inner = new StubHttpMessageHandler((index, _) => index switch
+        {
+            0 => OkWithValidators("Alpha:1", "\"etag-a\""),
+            _ => OkWithValidators("Beta:2", "\"etag-b\"")
+        });
+        var handler = new CachingHibpRangeHandler(cacheProvider)
+        {
+            InnerHandler = inner
+        };
+        using var client = new HttpClient(handler);
+        var uri = new Uri("https://example.com/range/ABCDE");
+
+        using (var falseRequest = new HttpRequestMessage(HttpMethod.Get, uri))
+        {
+            falseRequest.Headers.TryAddWithoutValidation("Add-Padding", "false");
+            using HttpResponseMessage response = await client.SendAsync(falseRequest);
+            Assert.Equal("Alpha:1", await response.Content.ReadAsStringAsync());
+        }
+
+        using (var multiValueRequest = new HttpRequestMessage(HttpMethod.Get, uri))
+        {
+            multiValueRequest.Headers.TryAddWithoutValidation(
+                "Add-Padding",
+                new[] { "true", "false" });
+            using HttpResponseMessage response = await client.SendAsync(multiValueRequest);
+            Assert.Equal("Beta:2", await response.Content.ReadAsStringAsync());
+        }
+
+        Assert.Equal(2, inner.CallCount);
+        HibpRangeCacheEntry? explicitFalse = await cache.GetOrDefaultAsync<HibpRangeCacheEntry?>(
+            $"{HibpRangeCacheOptions.DefaultKeyPrefix}{uri.AbsoluteUri}|false",
+            defaultValue: null);
+        HibpRangeCacheEntry? multiValue = await cache.GetOrDefaultAsync<HibpRangeCacheEntry?>(
+            $"{HibpRangeCacheOptions.DefaultKeyPrefix}{uri.AbsoluteUri}|true,false",
+            defaultValue: null);
+        Assert.NotNull(explicitFalse);
+        Assert.Equal("Alpha:1", Encoding.UTF8.GetString(explicitFalse.Body));
+        Assert.NotNull(multiValue);
+        Assert.Equal("Beta:2", Encoding.UTF8.GetString(multiValue.Body));
+    }
+
     private static async Task<string> SendAsync(HttpClient client, Uri uri, bool addPadding)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, uri);
@@ -525,6 +612,16 @@ public sealed class CachingHibpRangeHandlerTests
             Content = new StringContent(body, Encoding.UTF8)
         };
         response.Content.Headers.LastModified = lastModified;
+        return response;
+    }
+
+    private static HttpResponseMessage OkWithBothValidators(
+        string body,
+        string etag,
+        DateTimeOffset lastModified)
+    {
+        HttpResponseMessage response = OkWithLastModified(body, lastModified);
+        response.Headers.ETag = new EntityTagHeaderValue(etag);
         return response;
     }
 

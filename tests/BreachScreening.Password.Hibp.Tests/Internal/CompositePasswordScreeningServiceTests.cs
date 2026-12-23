@@ -168,7 +168,45 @@ public sealed class CompositePasswordScreeningServiceTests
     {
         IServiceCollection? services = null;
 
-        Assert.Throws<ArgumentNullException>(() => services!.AddPasswordScreening());
+        var exception = Assert.Throws<ArgumentNullException>(
+            () => services!.AddPasswordScreening());
+
+        Assert.Equal("services", exception.ParamName);
+    }
+
+    [Fact]
+    public void AddPasswordScreening_PreservesExistingServiceRegistration()
+    {
+        var existing = new StubPasswordScreeningService();
+        var services = new ServiceCollection();
+        services.AddSingleton<IPasswordScreeningService>(existing);
+
+        Assert.Same(services, services.AddPasswordScreening());
+        Assert.Same(services, services.AddPasswordScreening());
+
+        Assert.Single(
+            services,
+            descriptor => descriptor.ServiceType == typeof(IPasswordScreeningService));
+        using ServiceProvider provider = services.BuildServiceProvider();
+        Assert.Same(existing, provider.GetRequiredService<IPasswordScreeningService>());
+    }
+
+    [Fact]
+    public void AddPasswordScreening_ResolvesNewCompositeForEachResolutionWhenNotOverridden()
+    {
+        var services = new ServiceCollection();
+        services.AddPasswordScreening();
+        services.AddPasswordScreening();
+        services.AddSingleton<IPasswordScreeningProvider>(
+            new StubProvider(PasswordScreeningResult.NotBreached));
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+        IPasswordScreeningService first = provider.GetRequiredService<IPasswordScreeningService>();
+        IPasswordScreeningService second = provider.GetRequiredService<IPasswordScreeningService>();
+
+        Assert.IsType<CompositePasswordScreeningService>(first);
+        Assert.IsType<CompositePasswordScreeningService>(second);
+        Assert.NotSame(first, second);
     }
 
     [Fact]
@@ -261,6 +299,14 @@ public sealed class CompositePasswordScreeningServiceTests
         using ServiceProvider provider = services.BuildServiceProvider();
 
         Assert.Same(existing, provider.GetRequiredService<IPasswordScreeningService>());
+    }
+
+    private sealed class StubPasswordScreeningService : IPasswordScreeningService
+    {
+        public Task<PasswordScreeningResult> ScreenAsync(
+            PasswordScreeningContext context,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(PasswordScreeningResult.NotBreached);
     }
 
     private sealed class StubProvider(PasswordScreeningResult result) : IPasswordScreeningProvider

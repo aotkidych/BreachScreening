@@ -163,10 +163,106 @@ public sealed class CachingHibpRangeHandlerMetricsTests
         Assert.Equal(Encoding.UTF8.GetByteCount("Alpha:1"), bytesSaved.Value);
     }
 
-    private static ServiceProvider CreateProvider()
+    [Fact]
+    public async Task SendAsync_RecordsBypass_ForNullUriRequest()
+    {
+        using var capture = new MetricsCapture();
+        using var metrics = new HibpRangeCacheMetrics();
+        await using ServiceProvider provider = CreateProvider();
+        var inner = new StubHttpMessageHandler((_, _) =>
+            new HttpResponseMessage(HttpStatusCode.OK));
+        var handler = new CachingHibpRangeHandler(
+            provider.GetRequiredService<IFusionCacheProvider>(),
+            metrics: metrics)
+        {
+            InnerHandler = inner
+        };
+        using var invoker = new HttpMessageInvoker(handler);
+        using var request = new HttpRequestMessage(HttpMethod.Get, (Uri?)null);
+
+        using HttpResponseMessage response = await invoker.SendAsync(
+            request,
+            CancellationToken.None);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var requestMetric = Assert.Single(
+            capture.LongMeasurements,
+            m => m.Name == "hibp_range_cache.requests");
+        Assert.Equal("bypass", requestMetric.Tags["outcome"]);
+        Assert.DoesNotContain(
+            capture.LongMeasurements,
+            m => m.Name == "hibp_range_cache.bytes_saved");
+    }
+
+    [Fact]
+    public async Task SendAsync_RecordsBypass_WhenNotModifiedAfterValidatorlessEntryExpires()
+    {
+        using var capture = new MetricsCapture();
+        using var metrics = new HibpRangeCacheMetrics();
+        await using ServiceProvider provider = CreateProvider(options =>
+        {
+            options.Duration = TimeSpan.FromMilliseconds(50);
+            options.FailSafeMaxDuration = TimeSpan.FromMinutes(1);
+        });
+        var inner = new StubHttpMessageHandler((index, _) => index == 0
+            ? Ok("Alpha:1")
+            : new HttpResponseMessage(HttpStatusCode.NotModified));
+        using var client = CreateClient(provider, inner, metrics);
+        var uri = new Uri("https://example.com/range/ABCDE");
+
+        await SendAsync(client, uri);
+        await Task.Delay(TimeSpan.FromMilliseconds(300));
+        using (var request = new HttpRequestMessage(HttpMethod.Get, uri))
+        using (HttpResponseMessage response = await client.SendAsync(request))
+        {
+            Assert.Equal(HttpStatusCode.NotModified, response.StatusCode);
+        }
+
+        Assert.Equal(2, inner.CallCount);
+        var requests = capture.LongMeasurements
+            .Where(m => m.Name == "hibp_range_cache.requests")
+            .ToList();
+        Assert.Equal(2, requests.Count);
+        Assert.Equal("miss", requests[0].Tags["outcome"]);
+        Assert.Equal("bypass", requests[1].Tags["outcome"]);
+    }
+
+    [Fact]
+    public async Task SendAsync_RecordsRefreshed_WhenValidatorlessEntryExpiresAndRequestSucceeds()
+    {
+        using var capture = new MetricsCapture();
+        using var metrics = new HibpRangeCacheMetrics();
+        await using ServiceProvider provider = CreateProvider(options =>
+        {
+            options.Duration = TimeSpan.FromMilliseconds(50);
+            options.FailSafeMaxDuration = TimeSpan.FromMinutes(1);
+        });
+        var inner = new StubHttpMessageHandler((index, _) => index == 0
+            ? Ok("Alpha:1")
+            : Ok("Beta:22"));
+        using var client = CreateClient(provider, inner, metrics);
+        var uri = new Uri("https://example.com/range/ABCDE");
+
+        string firstBody = await SendAsync(client, uri);
+        await Task.Delay(TimeSpan.FromMilliseconds(300));
+        string secondBody = await SendAsync(client, uri);
+
+        Assert.Equal("Alpha:1", firstBody);
+        Assert.Equal("Beta:22", secondBody);
+        Assert.Equal(2, inner.CallCount);
+        var requests = capture.LongMeasurements
+            .Where(m => m.Name == "hibp_range_cache.requests")
+            .ToList();
+        Assert.Equal(2, requests.Count);
+        Assert.Equal("miss", requests[0].Tags["outcome"]);
+        Assert.Equal("refreshed", requests[1].Tags["outcome"]);
+    }
+
+    private static ServiceProvider CreateProvider(
+        Action<HibpRangeCacheOptions>? configure = null)
     {
         var services = new ServiceCollection();
-        services.AddHibpRangeCache();
+        services.AddHibpRangeCache(configure);
         return services.BuildServiceProvider();
     }
 
