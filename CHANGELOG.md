@@ -7,42 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
-
-- Clarified that `HibpRangeCacheOptions.FailSafeMaxDuration` is the total cache lifetime from the last write or successful `304` revalidation, not an additional stale window after `Duration`; with the defaults, stale fallback is available for roughly 4 days after 72-hour freshness expires.
-- Clarified oversized-response behavior in the technical documentation: `invalid_response` without the cache package, and `Unavailable` (not cached) when the cache handler enforces the 1 MiB cap.
-- Added `tests/TESTING.md` with the test layer/gate map and implementation steps; corrected repository documentation to list all four test projects.
-- Rephrased the core package README so internal provider composition is described through the public `IPasswordScreeningService`/`AddPasswordScreening()` contract.
-- Corrected sample README punctuation and technical-doc wording around the public HIBP provider and configurable hashing/prefix options.
-
-### Fixed
-
-- HIBP range cache stale fallback now also covers transport `IOException` failures thrown while sending the request before response headers are received, in addition to response-body read failures.
-- HIBP outbound rate limiting now consumes one token per outbound attempt (including retries from host resilience handlers) regardless of whether resilience is registered before or after `AddHibpPasswordScreening`; previously retries ran inside the rate limiter when resilience was chained after screening.
-- HIBP screening now propagates caller cancellation instead of reporting `Unavailable` or `Timeout` when transport exceptions occur after cancellation was requested.
-
-## [1.0.0-preview.4] - 2026-12-25
-
-### Changed
-
-- Each source package now ships its own NuGet README instead of reusing the repository root README.
-- HIBP range cache now stores compressible range responses as standard gzip bytes using built-in `GZipStream` (~47% smaller on recorded fixtures) and decompresses cached payloads on hits; tiny/incompressible and legacy raw entries remain supported. Added `CompressionEnabled` (default `true`) and `CompressionLevel` (default `Optimal`) options for new writes; reads always detect gzip magic.
-- Documented why the HIBP range cache stores prefix-range responses, including the k-anonymity and privacy/security reasons.
-- Renamed internal cache handler types to `CachingHibpPrefixRangeHandler` and `CachingHibpPrefixRangeHandlerOrderingFilter` to reflect prefix-range caching.
-
-### Fixed
-
-- HIBP range cache stale fallback now also covers transport `HttpRequestException`/`IOException` failures while reading a refreshed response body after headers are received, instead of returning `Unavailable` when a valid retained cached body exists.
-
-## [1.0.0-preview.3] - 2026-12-24
-
-### Changed
-
-- HIBP range cache now serves fresh entries directly for the full `Duration` (including entries with `ETag` / `Last-Modified`) and only sends conditional revalidation requests after an entry becomes stale; a `304 Not Modified` refreshes the freshness and fail-safe windows.
-- Updated HIBP range cache default `Duration` to 72 hours; `FailSafeMaxDuration` remains 7 days.
-- Added 5% `MemoryCache` compaction headroom (`SizeLimit = ceil(MaxEntries / 0.95)`) so the post-compaction low watermark stays at or above `MaxEntries`.
-- Clarified HIBP range cache terminology, behavior, eviction, memory documentation, and why repeated popular passwords—not distinct top-list passwords—drive L1 cache hits.
-
 ## [1.0.0-preview.2] - 2026-12-23
 
 ### Changed
@@ -62,8 +26,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - MVC Identity sample, unit/integration/contract/property tests, Trim/AOT analysis, MinVer versioning, and package smoke checks.
 - CI workflows for build/test/packaging, vulnerability scanning, Semgrep, live HIBP tests, and mutation testing.
 
-[Unreleased]: https://github.com/aotkidych/BreachScreening/compare/v1.0.0-preview.4...HEAD
-[1.0.0-preview.4]: https://github.com/aotkidych/BreachScreening/compare/v1.0.0-preview.3...v1.0.0-preview.4
-[1.0.0-preview.3]: https://github.com/aotkidych/BreachScreening/compare/v1.0.0-preview.2...v1.0.0-preview.3
+[Unreleased]: https://github.com/aotkidych/BreachScreening/compare/v1.0.0-preview.2...HEAD
 [1.0.0-preview.2]: https://github.com/aotkidych/BreachScreening/compare/v1.0.0-preview.1...v1.0.0-preview.2
 [1.0.0-preview.1]: https://github.com/aotkidych/BreachScreening/releases/tag/v1.0.0-preview.1

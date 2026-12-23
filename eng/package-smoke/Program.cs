@@ -5,6 +5,7 @@ using BreachScreening.Password;
 using BreachScreening.Password.AspNetCore.Identity;
 using BreachScreening.Password.Hibp;
 using BreachScreening.Password.Hibp.Cache;
+using BreachScreening.Password.Storage;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 using ZiggyCreatures.Caching.Fusion;
@@ -104,11 +105,37 @@ internal static class Program
                 $"Expected 2 HTTP requests before the transport failure, got {server.RequestCount}.");
         }
 
+        var selfContainedServices = new ServiceCollection();
+        selfContainedServices.AddStoragePasswordScreening(new SmokePasswordDataSource());
+        await using ServiceProvider selfContainedProvider =
+            selfContainedServices.BuildServiceProvider();
+        IPasswordScreeningService selfContainedScreening =
+            selfContainedProvider.GetRequiredService<IPasswordScreeningService>();
+        PasswordScreeningResult selfContainedResult = await selfContainedScreening.ScreenAsync(
+            new PasswordScreeningContext("password"));
+        if (selfContainedResult.Status != PasswordScreeningStatus.Breached
+            || selfContainedResult.Occurrences != 1)
+        {
+            throw new InvalidOperationException(
+                "Expected storage screening to find the smoke password.");
+        }
+
         Console.WriteLine("Package smoke test passed.");
         return 0;
     }
 
     private sealed class SmokeUser;
+
+    private sealed class SmokePasswordDataSource : IPasswordDataSource
+    {
+        private readonly byte[] _hash = PasswordHashUtility.ComputeSha256("password");
+
+        public ValueTask<PasswordMatch?> FindMatchAsync(
+            ReadOnlyMemory<byte> passwordHash,
+            CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<PasswordMatch?>(
+                passwordHash.Span.SequenceEqual(_hash) ? new PasswordMatch() : null);
+    }
 
     private sealed class LocalRangeServer : IAsyncDisposable
     {

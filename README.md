@@ -68,6 +68,7 @@ Release history is tracked in [CHANGELOG.md](https://github.com/aotkidych/Breach
 | `BreachScreening.Password` | Provider-agnostic contracts, context, results, failure reasons, and composite provider orchestration | [NuGet](https://www.nuget.org/packages/BreachScreening.Password/) |
 | `BreachScreening.Password.Hibp` | HIBP Pwned Passwords provider (`IPasswordScreeningProvider`) using k-anonymity, rate limiting, and metrics | [NuGet](https://www.nuget.org/packages/BreachScreening.Password.Hibp/) |
 | `BreachScreening.Password.Hibp.Cache` | Optional FusionCache caching handler and cache metrics | [NuGet](https://www.nuget.org/packages/BreachScreening.Password.Hibp.Cache/) |
+| `BreachScreening.Password.Storage` | Storage-backed data-source provider with extensible `IPasswordDataSource` lookup contract and configurable SHA-256/SHA-1 hashing | [NuGet](https://www.nuget.org/packages/BreachScreening.Password.Storage/) |
 | `BreachScreening.Password.AspNetCore.Identity` | ASP.NET Core Identity `IPasswordValidator<TUser>` integration and policies | [NuGet](https://www.nuget.org/packages/BreachScreening.Password.AspNetCore.Identity/) |
 
 The repository also contains a manual MVC sample in [samples/BreachScreening.Password.AspNetCore.Identity.Mvc](https://github.com/aotkidych/BreachScreening/tree/main/samples/BreachScreening.Password.AspNetCore.Identity.Mvc).

@@ -1,0 +1,22 @@
+#nullable enable
+BreachScreening.Password.Storage.IPasswordDataSource
+BreachScreening.Password.Storage.IPasswordDataSource.FindMatchAsync(System.ReadOnlyMemory<byte> passwordHash, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<BreachScreening.Password.Storage.PasswordMatch?>
+BreachScreening.Password.Storage.PasswordHashAlgorithm
+BreachScreening.Password.Storage.PasswordHashAlgorithm.Sha1 = 1 -> BreachScreening.Password.Storage.PasswordHashAlgorithm
+BreachScreening.Password.Storage.PasswordHashAlgorithm.Sha256 = 0 -> BreachScreening.Password.Storage.PasswordHashAlgorithm
+BreachScreening.Password.Storage.PasswordHashing
+static BreachScreening.Password.Storage.PasswordHashing.Compute(string! password, BreachScreening.Password.Storage.PasswordHashAlgorithm algorithm) -> byte[]!
+static BreachScreening.Password.Storage.PasswordHashing.GetHashSizeInBytes(BreachScreening.Password.Storage.PasswordHashAlgorithm algorithm) -> int
+BreachScreening.Password.Storage.PasswordMatch
+BreachScreening.Password.Storage.PasswordMatch.Metadata.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+BreachScreening.Password.Storage.PasswordMatch.Occurrences.get -> int
+BreachScreening.Password.Storage.PasswordMatch.PasswordMatch(int occurrences = 1, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? metadata = null) -> void
+BreachScreening.Password.Storage.StoragePasswordScreeningOptions
+BreachScreening.Password.Storage.StoragePasswordScreeningOptions.HashAlgorithm.get -> BreachScreening.Password.Storage.PasswordHashAlgorithm
+BreachScreening.Password.Storage.StoragePasswordScreeningOptions.HashAlgorithm.set -> void
+BreachScreening.Password.Storage.StoragePasswordScreeningOptions.StoragePasswordScreeningOptions() -> void
+BreachScreening.Password.Storage.StoragePasswordScreeningServiceCollectionExtensions
+static BreachScreening.Password.Storage.StoragePasswordScreeningServiceCollectionExtensions.AddStoragePasswordScreening(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static BreachScreening.Password.Storage.StoragePasswordScreeningServiceCollectionExtensions.AddStoragePasswordScreening(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<BreachScreening.Password.Storage.StoragePasswordScreeningOptions!>! configureOptions) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static BreachScreening.Password.Storage.StoragePasswordScreeningServiceCollectionExtensions.AddStoragePasswordScreening(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, BreachScreening.Password.Storage.IPasswordDataSource! dataSource) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static BreachScreening.Password.Storage.StoragePasswordScreeningServiceCollectionExtensions.AddStoragePasswordScreening(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, BreachScreening.Password.Storage.IPasswordDataSource! dataSource, System.Action<BreachScreening.Password.Storage.StoragePasswordScreeningOptions!>! configureOptions) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!

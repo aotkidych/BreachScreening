@@ -12,17 +12,19 @@ By default, BreachScreening hashes the password locally with SHA-1, sends only t
 
 ## Package architecture
 
-BreachScreening is split into four packages around a provider-agnostic core: the HIBP provider implements `IPasswordScreeningProvider`, the core composes providers through `CompositePasswordScreeningService`, the optional cache package adds an HTTP handler and FusionCache layer, and the Identity package integrates screening into `IPasswordValidator<TUser>`.
+BreachScreening is split into five packages around a provider-agnostic core: the HIBP provider implements `IPasswordScreeningProvider`, the storage provider looks up hash data sources, the core composes providers through `CompositePasswordScreeningService`, the optional cache package adds an HTTP handler and FusionCache layer, and the Identity package integrates screening into `IPasswordValidator<TUser>`.
 
 ```mermaid
 flowchart TB
     Identity["BreachScreening.Password.AspNetCore.Identity"]
     Cache["BreachScreening.Password.Hibp.Cache<br/>(optional)"]
     Hibp["BreachScreening.Password.Hibp"]
+    Storage["BreachScreening.Password.Storage"]
     Core["BreachScreening.Password<br/>(contracts and composition)"]
 
     Identity --> Core
     Hibp --> Core
+    Storage --> Core
     Cache -.-> Hibp
 ```
 
@@ -30,6 +32,7 @@ flowchart TB
 |---|---|---|
 | `BreachScreening.Password` | Core contracts, context, result, failure reasons, composite provider orchestration | `Microsoft.Extensions.DependencyInjection.Abstractions` |
 | `BreachScreening.Password.Hibp` | HIBP provider (`IPasswordScreeningProvider`), hashing, rate limiting, provider metrics | Core |
+| `BreachScreening.Password.Storage` | Storage-backed data-source provider (`IPasswordScreeningProvider`), `IPasswordDataSource`, `PasswordMatch`, SHA-256 hashing | Core |
 | `BreachScreening.Password.Hibp.Cache` | Optional cache handler and cache metrics | Hibp, FusionCache |
 | `BreachScreening.Password.AspNetCore.Identity` | Identity password validator and policies | Core, `Microsoft.AspNetCore.App` |
 
@@ -221,6 +224,57 @@ services.AddPasswordScreeningValidator<ApplicationUser>(options =>
 ```
 
 With `AllowAndRequireChange`, `NotVerified` calls `SetChangeRequired(user, true)` on the adapter and returns success; a later verified `NotBreached` password validation calls `SetChangeRequired(user, false)`. Enforcing the flag (for example redirecting signed-in users to a change-password page) is left to the host. Use a custom adapter for stock `IdentityUser` or any other state mechanism (claims, separate table, etc.).
+
+## Storage provider
+
+`BreachScreening.Password.Storage` looks up password hashes and optional metadata from any configured data source: a database, file system, embedded resource, object storage, or custom store. It has no database/file package dependency itself; implement `IPasswordDataSource` and register it.
+
+The contract stores a hash of the UTF-8 password plus optional metadata. The default algorithm is SHA-256 (`PasswordHashUtility.ComputeSha256`, 32-byte digest); SHA-1 (`PasswordHashUtility.ComputeSha1`, 20-byte digest) is also available for legacy or space-constrained stores. Configure it at registration and use the same algorithm in the data source/loader:
+
+```csharp
+using BreachScreening.Password;
+using BreachScreening.Password.Storage;
+
+services.AddStoragePasswordScreening(
+    myDataSource,
+    options => options.HashAlgorithm = PasswordHashAlgorithm.Sha1); // default: Sha256
+
+// Or bind a registered data source separately:
+// services.AddStoragePasswordScreening();
+// services.AddSingleton<IPasswordDataSource, MyDataSource>();
+
+// Register HIBP first and Storage second for fallback behavior.
+services.AddHibpPasswordScreening(options => { /* ... */ });
+services.AddPasswordScreening();
+```
+
+The hash algorithm is determined by the call to `AddStoragePasswordScreening(options => options.HashAlgorithm = ...)`; the last explicit options configuration wins.
+
+Minimal data source implementation:
+
+```csharp
+public sealed class MyPasswordDataSource : IPasswordDataSource
+{
+    public ValueTask<PasswordMatch?> FindMatchAsync(
+        ReadOnlyMemory<byte> passwordHash,
+        CancellationToken cancellationToken = default)
+    {
+        // Return null if not found; include optional metadata/occurrences when available.
+        PasswordMatch? match = Lookup(passwordHash.Span);
+        return ValueTask.FromResult(match);
+    }
+
+    private static PasswordMatch? Lookup(ReadOnlySpan<byte> passwordHash) => null;
+}
+```
+
+`PasswordHashing.Compute("password", PasswordHashAlgorithm.Sha256)` returns the 32-byte hash to store in the data source; `PasswordHashing.Compute("password", PasswordHashAlgorithm.Sha1)` returns the 20-byte SHA-1 digest. `PasswordMatch(occurrences)` defaults to one occurrence; `PasswordMatch(occurrences, metadata)` carries optional source-specific metadata such as list name or import date. Never store plaintext passwords in metadata, and do not retain the supplied hash memory after the lookup returns.
+
+The hash algorithm is a storage-format choice: the loader/importer must write hashes with the same algorithm configured for the provider. SHA-1 saves 12 bytes per binary hash (20 vs 32 bytes) and is much faster for large bulk imports, but has weaker collision resistance; prefer SHA-256 for new stores unless legacy compatibility or storage size is a real constraint. Unkeyed fast hashes are still vulnerable if the hash store leaks; consider a future keyed/HMAC storage option if database theft is in scope.
+
+The underlying UTF-8 SHA-1/SHA-256 byte helpers are exposed by core `PasswordHashUtility` (`BreachScreening.Password`) and reused by the HIBP provider's internal SHA-1 hasher and by `PasswordHashing` in this package.
+
+The provider calls the data source with a hash that is zeroed after the call. Expected data-source exceptions (for example file or database failures) are logged and translated to `NotVerified` with reason `unavailable`, so the composite chain/Identity `NotVerifiedBehavior` policy handles them; caller cancellation propagates. Register HIBP first and Storage after it to use the storage source only when HIBP returns `NotVerified`. Future storage adapters can implement `IPasswordDataSource` in separate packages such as `BreachScreening.Password.Storage.EfCore`, `.Storage.FileSystem`, or `.Storage.S3`.
 
 ## Metrics
 

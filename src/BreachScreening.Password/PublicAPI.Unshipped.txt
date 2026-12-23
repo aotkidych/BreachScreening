@@ -1,4 +1,9 @@
 #nullable enable
 BreachScreening.Password.IPasswordScreeningProvider
+BreachScreening.Password.PasswordHashUtility
+const BreachScreening.Password.PasswordHashUtility.Sha1HashSizeInBytes = 20 -> int
+const BreachScreening.Password.PasswordHashUtility.Sha256HashSizeInBytes = 32 -> int
 BreachScreening.Password.PasswordScreeningServiceCollectionExtensions
+static BreachScreening.Password.PasswordHashUtility.ComputeSha1(string! password) -> byte[]!
+static BreachScreening.Password.PasswordHashUtility.ComputeSha256(string! password) -> byte[]!
 static BreachScreening.Password.PasswordScreeningServiceCollectionExtensions.AddPasswordScreening(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
