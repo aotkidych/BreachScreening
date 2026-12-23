@@ -287,6 +287,36 @@ By default this binds the `Hibp:RangeCache` section:
 
 `HibpRangeCacheOptions` defaults to `SectionName = "Hibp:RangeCache"`, `CacheName = "BreachScreening.Password.Hibp.RangeCache"`, `KeyPrefix = "BreachScreening.Password.Hibp:range:"`, `MaxEntries = 1024`, `Duration = 48h`, and `FailSafeMaxDuration = 7d`. `AddHibpRangeCache` returns `IFusionCacheBuilder`, so additional FusionCache configuration can be chained with any `IFusionCacheBuilder` extension. `SectionName` and `CacheName` are constants; the configurable options, defaults, and validation limits are:
 
+### Extending FusionCache configuration
+
+Use the returned `IFusionCacheBuilder` with `WithOptions` to bind FusionCache-level options from configuration:
+
+```csharp
+builder.Services
+    .AddHibpRangeCache(options =>
+    {
+        builder.Configuration
+            .GetSection(HibpRangeCacheOptions.SectionName)
+            .Bind(options);
+    })
+    .WithOptions((_, fusionOptions) =>
+    {
+        builder.Configuration
+            .GetSection("FusionCache")
+            .Bind(fusionOptions);
+    });
+```
+
+The simplest config change is to add a `FusionCache` section and bind it as above:
+
+```json
+"FusionCache": {
+  "CacheKeyPrefix": "BreachScreening.Password.Hibp.RangeCache:"
+}
+```
+
+Keep `DefaultEntryOptions` values such as `Duration`, `FailSafeMaxDuration`, `MaxEntries`, `Size`, and `AllowStaleOnReadOnly` in `Hibp:RangeCache` (`HibpRangeCacheOptions`); `AddHibpRangeCache` configures those for the HIBP cache handler. For the simplest HIBP cache change without any code edits, update `Hibp:RangeCache` values in `appsettings.json` (for example `MaxEntries` or `Duration`).
+
 | Option | Default | Min | Max |
 |---|---|---|---|
 | `KeyPrefix` | `"BreachScreening.Password.Hibp:range:"` | Non-empty, non-whitespace string | No fixed limit |

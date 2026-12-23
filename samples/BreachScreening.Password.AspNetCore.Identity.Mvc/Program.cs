@@ -74,6 +74,7 @@ builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options =>
     .AddEntityFrameworkStores<AppDbContext>()
     .AddDefaultTokenProviders();
 
+// HIBP password screening with host-configured HTTP resilience.
 builder.Services
     .AddHibpPasswordScreening(options =>
     {
@@ -98,12 +99,23 @@ builder.Services
         options.Retry.MaxRetryAttempts = 2;
     });
 
-builder.Services.AddHibpRangeCache(options =>
-{
-    builder.Configuration
-        .GetSection(HibpRangeCacheOptions.SectionName)
-        .Bind(options);
-});
+// Optional FusionCache range caching from BreachScreening.Password.Hibp.Cache.
+// Keep it next to the HIBP registration; fresh cache hits are ordered to skip
+// rate limiting and the resilience pipeline.
+builder.Services
+    .AddHibpRangeCache(options =>
+    {
+        builder.Configuration
+            .GetSection(HibpRangeCacheOptions.SectionName)
+            .Bind(options);
+    })
+    .WithOptions((_, fusionOptions) =>
+    {
+        // FusionCache-level options; keep HIBP cache durations/sizing in Hibp:RangeCache.
+        builder.Configuration
+            .GetSection("FusionCache")
+            .Bind(fusionOptions);
+    });
 
 builder.Services.AddScoped<IPasswordScreeningUserState<ApplicationUser>, ApplicationUserState>();
 builder.Services.AddPasswordScreeningValidator<ApplicationUser>(options =>

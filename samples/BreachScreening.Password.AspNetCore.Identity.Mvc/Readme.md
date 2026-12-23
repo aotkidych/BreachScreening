@@ -43,7 +43,7 @@ The sample also enables optional HIBP range caching via `BreachScreening.Passwor
 }
 ```
 
-The cache package emits its `hibp_range_cache.*` counters on the `BreachScreening.Password.Hibp.Cache` meter, which `Program.cs` subscribes to via `HibpRangeCacheDiagnostics.MeterName`.
+The cache package emits its `hibp_range_cache.*` counters on the `BreachScreening.Password.Hibp.Cache` meter, which `Program.cs` subscribes to via `HibpRangeCacheDiagnostics.MeterName`. The sample also binds FusionCache-level options from the `FusionCache` section through the returned `IFusionCacheBuilder` (`WithOptions`); in this example `FusionCache:CacheKeyPrefix` sets a cache-level key prefix.
 
 The library creates a dedicated `MemoryCache` and named FusionCache for HIBP ranges, isolated from the host's `IMemoryCache` and default `IFusionCache`. The dedicated cache is limited to `1024` entries (`Size = 1` per cached range). When full, `MemoryCache` evicts existing entries using its compaction rules; a later request for an evicted range simply misses the cache, performs an unconditional HIBP GET, and repopulates the entry. There is no error, but heavy churn over more than 1024 distinct prefixes reduces cache effectiveness and increases full range downloads.
 
