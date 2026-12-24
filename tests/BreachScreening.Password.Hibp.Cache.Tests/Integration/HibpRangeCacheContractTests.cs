@@ -26,7 +26,11 @@ public sealed class HibpRangeCacheContractTests
             {
                 Content = new ByteArrayContent(notModifiedBody)
             });
-        await using ServiceProvider provider = CreateProvider(handler);
+        await using ServiceProvider provider = CreateProvider(handler, options =>
+        {
+            options.Duration = TimeSpan.FromMilliseconds(50);
+            options.FailSafeMaxDuration = TimeSpan.FromMinutes(1);
+        });
         var service = provider.GetRequiredService<IPasswordScreeningService>();
         var cache = provider
             .GetRequiredService<IFusionCacheProvider>()
@@ -34,6 +38,7 @@ public sealed class HibpRangeCacheContractTests
 
         PasswordScreeningResult first = await service.ScreenAsync(
             new PasswordScreeningContext(Password));
+        await Task.Delay(TimeSpan.FromMilliseconds(200));
         PasswordScreeningResult second = await service.ScreenAsync(
             new PasswordScreeningContext(Password));
 
@@ -53,7 +58,7 @@ public sealed class HibpRangeCacheContractTests
     }
 
     [Fact]
-    public async Task PaddedFixtureWithoutValidators_IsCachedAndServedAsFreshHit()
+    public async Task PaddedFixtureWithoutConditionalMetadata_IsCachedAndServedAsFreshHit()
     {
         byte[] fixture = LoadFixture("5BAA6-padded.txt");
         var handler = new StubHttpMessageHandler((_, _) => OkBytes(fixture));
@@ -142,7 +147,9 @@ public sealed class HibpRangeCacheContractTests
         Assert.Null(entry);
     }
 
-    private static ServiceProvider CreateProvider(HttpMessageHandler handler)
+    private static ServiceProvider CreateProvider(
+        HttpMessageHandler handler,
+        Action<HibpRangeCacheOptions>? configureOptions = null)
     {
         var services = new ServiceCollection();
         services
@@ -152,7 +159,7 @@ public sealed class HibpRangeCacheContractTests
                 options.UserAgent = "BreachScreening.Tests/1.0";
             })
             .ConfigurePrimaryHttpMessageHandler(() => handler);
-        services.AddHibpRangeCache();
+        services.AddHibpRangeCache(configureOptions);
 
         return services.BuildServiceProvider();
     }

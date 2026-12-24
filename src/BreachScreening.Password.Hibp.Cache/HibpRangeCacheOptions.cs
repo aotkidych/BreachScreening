@@ -36,14 +36,16 @@ public sealed class HibpRangeCacheOptions
     public string KeyPrefix { get; set; } = DefaultKeyPrefix;
 
     /// <summary>
-    /// Maximum number of cached range entries. Defaults to 1024.
+    /// Target maximum number of cached range entries retained after compaction. Defaults to 1024.
+    /// The internal memory cache adds ~5% headroom to offset its default 5% compaction watermark.
     /// </summary>
     public int MaxEntries { get; set; } = 1024;
 
     /// <summary>
-    /// How long cached entries are considered fresh. Defaults to 48 hours.
+    /// How long cached entries are considered fresh. Defaults to 72 hours.
+    /// While fresh, entries are served directly without an outbound HTTP request.
     /// </summary>
-    public TimeSpan Duration { get; set; } = TimeSpan.FromHours(48);
+    public TimeSpan Duration { get; set; } = TimeSpan.FromHours(72);
 
     /// <summary>
     /// How long expired entries are retained so they can still be served if HIBP is unreachable.

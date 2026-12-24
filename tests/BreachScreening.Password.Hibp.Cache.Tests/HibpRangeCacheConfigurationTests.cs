@@ -25,9 +25,9 @@ public sealed class HibpRangeCacheConfigurationTests
 
         Assert.Equal(HibpRangeCacheOptions.DefaultKeyPrefix, settings.KeyPrefix);
         Assert.Equal(1024, settings.MaxEntries);
-        Assert.Equal(TimeSpan.FromHours(48), settings.Duration);
+        Assert.Equal(TimeSpan.FromHours(72), settings.Duration);
         Assert.Equal(TimeSpan.FromDays(7), settings.FailSafeMaxDuration);
-        Assert.Equal(TimeSpan.FromHours(48), cache.DefaultEntryOptions.Duration);
+        Assert.Equal(TimeSpan.FromHours(72), cache.DefaultEntryOptions.Duration);
         Assert.Equal(1L, cache.DefaultEntryOptions.Size ?? 0L);
         Assert.True(cache.DefaultEntryOptions.IsFailSafeEnabled);
         Assert.Equal(TimeSpan.FromDays(7), cache.DefaultEntryOptions.FailSafeMaxDuration);
@@ -187,7 +187,7 @@ public sealed class HibpRangeCacheConfigurationTests
     }
 
     [Fact]
-    public async Task AddHibpRangeCache_AppliesMaxEntriesToDedicatedMemoryCache()
+    public async Task AddHibpRangeCache_AppliesMaxEntriesWithCompactionHeadroomToDedicatedMemoryCache()
     {
         var services = new ServiceCollection();
         services.AddHibpRangeCache(options => options.MaxEntries = 1);
@@ -199,11 +199,47 @@ public sealed class HibpRangeCacheConfigurationTests
 
         await cache.SetAsync("first", 1);
         await cache.SetAsync("second", 2);
+        await cache.SetAsync("third", 3);
 
         int? first = await cache.GetOrDefaultAsync<int?>("first", defaultValue: null);
         int? second = await cache.GetOrDefaultAsync<int?>("second", defaultValue: null);
-        Assert.False(first.HasValue && second.HasValue);
-        Assert.True(first.HasValue || second.HasValue);
+        int? third = await cache.GetOrDefaultAsync<int?>("third", defaultValue: null);
+        Assert.True(first.HasValue);
+        Assert.True(second.HasValue);
+        Assert.False(third.HasValue);
+    }
+
+    [Theory]
+    [InlineData(1, 2L)]
+    [InlineData(19, 20L)]
+    [InlineData(20, 22L)]
+    [InlineData(1024, 1078L)]
+    [InlineData(1_000_000, 1_052_632L)]
+    public void CalculateMemoryCacheSizeLimit_AddsCompactionHeadroom(
+        int maxEntries,
+        long expectedSizeLimit)
+    {
+        Assert.Equal(
+            expectedSizeLimit,
+            HibpRangeCacheServiceCollectionExtensions.CalculateMemoryCacheSizeLimit(maxEntries));
+    }
+
+    [Fact]
+    public void CalculateMemoryCacheSizeLimit_DefaultCompactionLowWatermarkNeverDropsBelowMaxEntries()
+    {
+        for (int maxEntries = 1; maxEntries <= HibpRangeCacheOptions.MaxAllowedEntries; maxEntries++)
+        {
+            long sizeLimit =
+                HibpRangeCacheServiceCollectionExtensions.CalculateMemoryCacheSizeLimit(maxEntries);
+            long lowWatermark = sizeLimit - (long)(sizeLimit * 0.05);
+
+            if (lowWatermark < maxEntries)
+            {
+                Assert.True(
+                    lowWatermark >= maxEntries,
+                    $"MaxEntries={maxEntries} produced SizeLimit={sizeLimit} and low watermark={lowWatermark}.");
+            }
+        }
     }
 
     [Theory]

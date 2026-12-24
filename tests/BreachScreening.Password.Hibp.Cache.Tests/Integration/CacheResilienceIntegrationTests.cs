@@ -23,10 +23,14 @@ public sealed class CacheResilienceIntegrationTests
         var handler = new StubHttpMessageHandler((index, _) => index switch
         {
             0 => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable),
-            1 => OkWithValidators($"{Sha1Suffix}:3", "\"etag-v1\""),
+            1 => OkWithConditionalMetadata($"{Sha1Suffix}:3", "\"etag-v1\""),
             _ => new HttpResponseMessage(HttpStatusCode.NotModified)
         });
-        await using ServiceProvider provider = CreateProvider(handler, cacheFirst: false, singleToken: false);
+        await using ServiceProvider provider = CreateProvider(handler, cacheFirst: false, singleToken: false, configureCache: options =>
+        {
+            options.Duration = TimeSpan.FromMilliseconds(50);
+            options.FailSafeMaxDuration = TimeSpan.FromMinutes(1);
+        });
         var service = provider.GetRequiredService<IPasswordScreeningService>();
         var cache = provider
             .GetRequiredService<IFusionCacheProvider>()
@@ -34,6 +38,7 @@ public sealed class CacheResilienceIntegrationTests
 
         PasswordScreeningResult first = await service.ScreenAsync(
             new PasswordScreeningContext(Password));
+        await Task.Delay(TimeSpan.FromMilliseconds(200));
         PasswordScreeningResult second = await service.ScreenAsync(
             new PasswordScreeningContext(Password));
 
@@ -58,7 +63,7 @@ public sealed class CacheResilienceIntegrationTests
     public async Task CacheHandlerAlwaysRunsBeforeRateLimiter(bool cacheFirst)
     {
         using var capture = new MetricsCapture();
-        var handler = new StubHttpMessageHandler((_, _) => OkWithValidators($"{Sha1Suffix}:3", "\"etag-v1\""));
+        var handler = new StubHttpMessageHandler((_, _) => OkWithConditionalMetadata($"{Sha1Suffix}:3", "\"etag-v1\""));
         await using ServiceProvider provider = CreateProvider(handler, cacheFirst, singleToken: true);
         var service = provider.GetRequiredService<IPasswordScreeningService>();
 
@@ -68,10 +73,9 @@ public sealed class CacheResilienceIntegrationTests
             new PasswordScreeningContext(Password));
 
         Assert.Equal(PasswordScreeningStatus.Breached, first.Status);
-        Assert.Equal(PasswordScreeningStatus.NotVerified, second.Status);
-        Assert.Equal(PasswordScreeningFailureReasons.RateLimited, second.FailureReason);
+        Assert.Equal(PasswordScreeningStatus.Breached, second.Status);
         Assert.Equal(1, handler.CallCount);
-        Assert.Equal(["miss", "bypass"], GetCacheOutcomes(capture));
+        Assert.Equal(["miss", "hit"], GetCacheOutcomes(capture));
     }
 
     [Theory]
@@ -109,12 +113,13 @@ public sealed class CacheResilienceIntegrationTests
     private static ServiceProvider CreateProvider(
         HttpMessageHandler handler,
         bool cacheFirst,
-        bool singleToken)
+        bool singleToken,
+        Action<HibpRangeCacheOptions>? configureCache = null)
     {
         var services = new ServiceCollection();
         if (cacheFirst)
         {
-            services.AddHibpRangeCache();
+            services.AddHibpRangeCache(configureCache);
         }
 
         services
@@ -135,7 +140,7 @@ public sealed class CacheResilienceIntegrationTests
 
         if (!cacheFirst)
         {
-            services.AddHibpRangeCache();
+            services.AddHibpRangeCache(configureCache);
         }
 
         return services.BuildServiceProvider();
@@ -147,7 +152,7 @@ public sealed class CacheResilienceIntegrationTests
             Content = new StringContent(body, Encoding.UTF8)
         };
 
-    private static HttpResponseMessage OkWithValidators(string body, string etag)
+    private static HttpResponseMessage OkWithConditionalMetadata(string body, string etag)
     {
         HttpResponseMessage response = Ok(body);
         response.Headers.ETag = new EntityTagHeaderValue(etag);

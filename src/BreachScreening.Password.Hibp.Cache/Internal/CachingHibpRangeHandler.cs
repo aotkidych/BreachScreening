@@ -55,11 +55,10 @@ internal sealed class CachingHibpRangeHandler : DelegatingHandler
                 token: cancellationToken)
             .ConfigureAwait(false);
 
-        bool hasValidators = cached is not null && HasValidators(cached);
-        if (cached is not null && !hasValidators)
+        if (cached is not null)
         {
-            // HIBP commonly returns no ETag/Last-Modified. Validator-less entries cannot be
-            // conditionally revalidated, so serve them directly while still fresh.
+            // Serve any fresh entry directly, including entries with conditional metadata.
+            // Revalidation (conditional GET) only happens once the entry has outlived Duration.
             HibpRangeCacheEntry? fresh = await _cache
                 .GetOrDefaultAsync<HibpRangeCacheEntry?>(
                     cacheKey,
@@ -70,20 +69,16 @@ internal sealed class CachingHibpRangeHandler : DelegatingHandler
 
             if (fresh is not null)
             {
-                cached = fresh;
-                hasValidators = HasValidators(cached);
-                if (!hasValidators)
+                _metrics?.Record(HibpRangeCacheOutcome.Hit, fresh.Body.Length);
+                return new(HttpStatusCode.OK)
                 {
-                    _metrics?.Record(HibpRangeCacheOutcome.Hit, cached.Body.Length);
-                    return new(HttpStatusCode.OK)
-                    {
-                        Content = new ByteArrayContent(cached.Body)
-                    };
-                }
+                    Content = new ByteArrayContent(fresh.Body)
+                };
             }
         }
 
-        if (hasValidators)
+        bool hasConditionalMetadata = cached is not null && HasConditionalMetadata(cached);
+        if (hasConditionalMetadata)
         {
             if (!string.IsNullOrEmpty(cached!.ETag))
             {
@@ -122,9 +117,9 @@ internal sealed class CachingHibpRangeHandler : DelegatingHandler
         if (response.StatusCode == HttpStatusCode.NotModified)
         {
             // A 304 is only expected when we sent conditional headers from a cached entry.
-            // Without a cached body or validators we cannot synthesize a 200 response, so
+            // Without a cached body or conditional metadata we cannot synthesize a 200 response, so
             // pass it through for the caller to handle as an unsuccessful response.
-            if (cached is null || !hasValidators)
+            if (cached is null || !hasConditionalMetadata)
             {
                 _metrics?.Record(HibpRangeCacheOutcome.Bypass);
                 return response;
@@ -222,7 +217,7 @@ internal sealed class CachingHibpRangeHandler : DelegatingHandler
         }
     }
 
-    private static bool HasValidators(HibpRangeCacheEntry entry) =>
+    private static bool HasConditionalMetadata(HibpRangeCacheEntry entry) =>
         !string.IsNullOrEmpty(entry.ETag) || entry.LastModified is not null;
 
     private static string GetAddPaddingValue(HttpRequestMessage request) =>

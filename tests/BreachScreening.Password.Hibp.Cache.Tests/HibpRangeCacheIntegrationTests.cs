@@ -17,14 +17,18 @@ public sealed class HibpRangeCacheIntegrationTests
     private const string Sha1Suffix = "1E4C9B93F3F0682250B6CF8331B7EE68FD8";
 
     [Fact]
-    public async Task AddHibpRangeCache_SendsValidatorsAndReusesCachedBodyOnNotModified()
+    public async Task AddHibpRangeCache_SendsConditionalMetadataAndReusesCachedBodyOnNotModified()
     {
         var lastModified = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
         var handler = new StubHttpMessageHandler((index, _) => index == 0
-            ? OkWithValidators($"{Sha1Suffix}:3", "\"etag-v1\"", lastModified)
+            ? OkWithConditionalMetadata($"{Sha1Suffix}:3", "\"etag-v1\"", lastModified)
             : new HttpResponseMessage(HttpStatusCode.NotModified));
 
-        await using ServiceProvider provider = CreateProvider(handler);
+        await using ServiceProvider provider = CreateProvider(handler, options =>
+        {
+            options.Duration = TimeSpan.FromMilliseconds(50);
+            options.FailSafeMaxDuration = TimeSpan.FromMinutes(1);
+        });
         var service = provider.GetRequiredService<IPasswordScreeningService>();
 
         PasswordScreeningResult first = await service.ScreenAsync(
@@ -36,9 +40,17 @@ public sealed class HibpRangeCacheIntegrationTests
         Assert.Equal(3, first.Occurrences);
         Assert.Equal(PasswordScreeningStatus.Breached, second.Status);
         Assert.Equal(3, second.Occurrences);
-        Assert.Equal(2, handler.CallCount);
+        Assert.Equal(1, handler.CallCount);
         Assert.Null(handler.IfNoneMatches[0]);
         Assert.Null(handler.IfModifiedSinces[0]);
+
+        await Task.Delay(TimeSpan.FromMilliseconds(200));
+        PasswordScreeningResult third = await service.ScreenAsync(
+            new PasswordScreeningContext(Password));
+
+        Assert.Equal(PasswordScreeningStatus.Breached, third.Status);
+        Assert.Equal(3, third.Occurrences);
+        Assert.Equal(2, handler.CallCount);
         Assert.Equal("\"etag-v1\"", handler.IfNoneMatches[1]);
         Assert.Equal(lastModified, handler.IfModifiedSinces[1]);
     }
@@ -48,41 +60,53 @@ public sealed class HibpRangeCacheIntegrationTests
     {
         var handler = new StubHttpMessageHandler((index, _) => index switch
         {
-            0 => OkWithValidators($"{Sha1Suffix}:3", "\"etag-v1\""),
-            1 => OkWithValidators($"{Sha1Suffix}:0", "\"etag-v2\""),
+            0 => OkWithConditionalMetadata($"{Sha1Suffix}:3", "\"etag-v1\""),
+            1 => OkWithConditionalMetadata($"{Sha1Suffix}:0", "\"etag-v2\""),
             _ => new HttpResponseMessage(HttpStatusCode.NotModified)
         });
 
-        await using ServiceProvider provider = CreateProvider(handler);
+        await using ServiceProvider provider = CreateProvider(handler, options =>
+        {
+            options.Duration = TimeSpan.FromMilliseconds(50);
+            options.FailSafeMaxDuration = TimeSpan.FromMinutes(1);
+        });
         var service = provider.GetRequiredService<IPasswordScreeningService>();
 
         PasswordScreeningResult first = await service.ScreenAsync(new PasswordScreeningContext(Password));
+        await Task.Delay(TimeSpan.FromMilliseconds(200));
         PasswordScreeningResult second = await service.ScreenAsync(new PasswordScreeningContext(Password));
+        await Task.Delay(TimeSpan.FromMilliseconds(200));
         PasswordScreeningResult third = await service.ScreenAsync(new PasswordScreeningContext(Password));
 
         Assert.Equal(PasswordScreeningStatus.Breached, first.Status);
         Assert.Equal(PasswordScreeningStatus.NotBreached, second.Status);
         Assert.Equal(PasswordScreeningStatus.NotBreached, third.Status);
+        Assert.Equal(3, handler.CallCount);
         Assert.Equal("\"etag-v1\"", handler.IfNoneMatches[1]);
         Assert.Equal("\"etag-v2\"", handler.IfNoneMatches[2]);
     }
 
     [Fact]
-    public async Task AddHibpRangeCache_CachesResponseWithoutValidatorsAndServesFreshHit()
+    public async Task AddHibpRangeCache_CachesResponseWithoutConditionalMetadataAndServesFreshHit()
     {
         var handler = new StubHttpMessageHandler((index, _) => index switch
         {
-            0 => OkWithValidators($"{Sha1Suffix}:3", "\"etag-v1\""),
+            0 => OkWithConditionalMetadata($"{Sha1Suffix}:3", "\"etag-v1\""),
             _ => Ok($"{Sha1Suffix}:0")
         });
 
-        await using ServiceProvider provider = CreateProvider(handler);
+        await using ServiceProvider provider = CreateProvider(handler, options =>
+        {
+            options.Duration = TimeSpan.FromMilliseconds(50);
+            options.FailSafeMaxDuration = TimeSpan.FromMinutes(1);
+        });
         var service = provider.GetRequiredService<IPasswordScreeningService>();
         var cache = provider
             .GetRequiredService<IFusionCacheProvider>()
             .GetCache(HibpRangeCacheOptions.CacheName);
 
         PasswordScreeningResult first = await service.ScreenAsync(new PasswordScreeningContext(Password));
+        await Task.Delay(TimeSpan.FromMilliseconds(200));
         PasswordScreeningResult second = await service.ScreenAsync(new PasswordScreeningContext(Password));
         PasswordScreeningResult third = await service.ScreenAsync(new PasswordScreeningContext(Password));
 
@@ -106,7 +130,7 @@ public sealed class HibpRangeCacheIntegrationTests
     public async Task AddHibpRangeCache_UsesConfiguredKeyPrefixAndPaddingInCacheKey()
     {
         var handler = new StubHttpMessageHandler((_, _) =>
-            OkWithValidators($"{Sha1Suffix}:3", "\"etag-v1\""));
+            OkWithConditionalMetadata($"{Sha1Suffix}:3", "\"etag-v1\""));
 
         await using ServiceProvider provider = CreateProvider(
             handler,
@@ -136,10 +160,14 @@ public sealed class HibpRangeCacheIntegrationTests
     {
         var lastModified = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
         var handler = new StubHttpMessageHandler((index, _) => index == 0
-            ? OkWithValidators($"{Sha1Suffix}:3", "\"etag-v1\"", lastModified)
+            ? OkWithConditionalMetadata($"{Sha1Suffix}:3", "\"etag-v1\"", lastModified)
             : new HttpResponseMessage(HttpStatusCode.NotModified));
         var services = new ServiceCollection();
-        services.AddHibpRangeCache();
+        services.AddHibpRangeCache(options =>
+        {
+            options.Duration = TimeSpan.FromMilliseconds(50);
+            options.FailSafeMaxDuration = TimeSpan.FromMinutes(1);
+        });
         services
             .AddHibpPasswordScreening(options =>
             {
@@ -152,6 +180,7 @@ public sealed class HibpRangeCacheIntegrationTests
         var service = provider.GetRequiredService<IPasswordScreeningService>();
 
         PasswordScreeningResult first = await service.ScreenAsync(new PasswordScreeningContext(Password));
+        await Task.Delay(TimeSpan.FromMilliseconds(200));
         PasswordScreeningResult second = await service.ScreenAsync(new PasswordScreeningContext(Password));
 
         Assert.Equal(PasswordScreeningStatus.Breached, first.Status);
@@ -163,7 +192,7 @@ public sealed class HibpRangeCacheIntegrationTests
     public async Task AddHibpRangeCache_StoresEntriesInDedicatedCache_NotHostDefaultFusionCache()
     {
         var handler = new StubHttpMessageHandler((_, _) =>
-            OkWithValidators($"{Sha1Suffix}:3", "\"etag-v1\""));
+            OkWithConditionalMetadata($"{Sha1Suffix}:3", "\"etag-v1\""));
         var services = new ServiceCollection();
         services.AddMemoryCache();
         services.AddFusionCache()
@@ -223,7 +252,7 @@ public sealed class HibpRangeCacheIntegrationTests
     public async Task AddHibpRangeCache_ReturnsUnavailable_WhenResponseExceedsMaximumBodySize()
     {
         var handler = new StubHttpMessageHandler((_, _) =>
-            OkWithValidators(
+            OkWithConditionalMetadata(
                 new string('A', CachingHibpRangeHandler.MaxResponseBodyBytes + 1),
                 "\"etag-v1\""));
 
@@ -241,14 +270,19 @@ public sealed class HibpRangeCacheIntegrationTests
     public async Task AddHibpRangeCache_ServesCachedResult_WhenHibpIsUnavailable()
     {
         var handler = new StubHttpMessageHandler((index, _) => index == 0
-            ? OkWithValidators($"{Sha1Suffix}:3", "\"etag-v1\"")
+            ? OkWithConditionalMetadata($"{Sha1Suffix}:3", "\"etag-v1\"")
             : throw new HttpRequestException("HIBP unavailable"));
 
-        await using ServiceProvider provider = CreateProvider(handler);
+        await using ServiceProvider provider = CreateProvider(handler, options =>
+        {
+            options.Duration = TimeSpan.FromMilliseconds(50);
+            options.FailSafeMaxDuration = TimeSpan.FromMinutes(1);
+        });
         var service = provider.GetRequiredService<IPasswordScreeningService>();
 
         PasswordScreeningResult first = await service.ScreenAsync(
             new PasswordScreeningContext(Password));
+        await Task.Delay(TimeSpan.FromMilliseconds(200));
         PasswordScreeningResult second = await service.ScreenAsync(
             new PasswordScreeningContext(Password));
 
@@ -283,7 +317,7 @@ public sealed class HibpRangeCacheIntegrationTests
             Content = new StringContent(body, Encoding.UTF8)
         };
 
-    private static HttpResponseMessage OkWithValidators(
+    private static HttpResponseMessage OkWithConditionalMetadata(
         string body,
         string? etag = null,
         DateTimeOffset? lastModified = null)

@@ -22,7 +22,7 @@ public sealed class ObservabilityIntegrationTests
     {
         var logger = new RecordingLogger<CachingHibpRangeHandler>();
         var handler = new StubHttpMessageHandler((index, _) => index == 0
-            ? OkWithValidators($"{Sha1Suffix}:3", "\"etag-v1\"")
+            ? OkWithConditionalMetadata($"{Sha1Suffix}:3", "\"etag-v1\"")
             : throw new HttpRequestException("HIBP unavailable"));
         var services = new ServiceCollection();
         services.AddSingleton<ILogger<CachingHibpRangeHandler>>(logger);
@@ -33,12 +33,17 @@ public sealed class ObservabilityIntegrationTests
                 options.UserAgent = "BreachScreening.Tests/1.0";
             })
             .ConfigurePrimaryHttpMessageHandler(() => handler);
-        services.AddHibpRangeCache();
+        services.AddHibpRangeCache(options =>
+        {
+            options.Duration = TimeSpan.FromMilliseconds(50);
+            options.FailSafeMaxDuration = TimeSpan.FromMinutes(1);
+        });
         await using ServiceProvider provider = services.BuildServiceProvider();
         var service = provider.GetRequiredService<IPasswordScreeningService>();
 
         PasswordScreeningResult first = await service.ScreenAsync(
             new PasswordScreeningContext(Password));
+        await Task.Delay(TimeSpan.FromMilliseconds(200));
         PasswordScreeningResult second = await service.ScreenAsync(
             new PasswordScreeningContext(Password));
 
@@ -60,7 +65,7 @@ public sealed class ObservabilityIntegrationTests
         Assert.DoesNotContain(Sha1Suffix, text);
     }
 
-    private static HttpResponseMessage OkWithValidators(string body, string etag)
+    private static HttpResponseMessage OkWithConditionalMetadata(string body, string etag)
     {
         var response = new HttpResponseMessage(HttpStatusCode.OK)
         {

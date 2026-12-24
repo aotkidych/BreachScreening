@@ -23,7 +23,7 @@ public sealed class CacheDistributedIntegrationTests
         var distributedCache = new InMemoryDistributedCache();
 
         var firstHandler = new StubHttpMessageHandler((index, _) => index == 0
-            ? OkWithValidators($"{Sha1Suffix}:3", "\"etag-v1\"")
+            ? OkWithConditionalMetadata($"{Sha1Suffix}:3", "\"etag-v1\"")
             : new HttpResponseMessage(HttpStatusCode.NotModified));
         await using (ServiceProvider firstProvider = CreateProvider(firstHandler, distributedCache))
         {
@@ -37,6 +37,8 @@ public sealed class CacheDistributedIntegrationTests
         }
 
         Assert.NotEmpty(distributedCache.Entries);
+
+        await Task.Delay(TimeSpan.FromMilliseconds(200));
 
         var secondHandler = new StubHttpMessageHandler((_, _) =>
             new HttpResponseMessage(HttpStatusCode.NotModified));
@@ -67,13 +69,17 @@ public sealed class CacheDistributedIntegrationTests
             })
             .ConfigurePrimaryHttpMessageHandler(() => handler);
         services
-            .AddHibpRangeCache()
+            .AddHibpRangeCache(options =>
+            {
+                options.Duration = TimeSpan.FromMilliseconds(50);
+                options.FailSafeMaxDuration = TimeSpan.FromMinutes(1);
+            })
             .WithDistributedCache(distributedCache, new FusionCacheSystemTextJsonSerializer());
 
         return services.BuildServiceProvider();
     }
 
-    private static HttpResponseMessage OkWithValidators(string body, string etag)
+    private static HttpResponseMessage OkWithConditionalMetadata(string body, string etag)
     {
         var response = new HttpResponseMessage(HttpStatusCode.OK)
         {

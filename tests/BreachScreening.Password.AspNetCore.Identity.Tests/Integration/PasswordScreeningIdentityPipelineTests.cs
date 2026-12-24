@@ -215,13 +215,18 @@ public sealed class PasswordScreeningIdentityPipelineTests
         var handler = new StubHttpMessageHandler((index, _) => index == 0
             ? Ok($"{BreachedSuffix}:3", "\"etag-v1\"")
             : new HttpResponseMessage(HttpStatusCode.NotModified));
-        await using ServiceProvider provider = CreateProvider(handler);
+        await using ServiceProvider provider = CreateProvider(handler, configureCache: options =>
+        {
+            options.Duration = TimeSpan.FromMilliseconds(50);
+            options.FailSafeMaxDuration = TimeSpan.FromMinutes(1);
+        });
         using var scope = provider.CreateScope();
         var userManager = scope.ServiceProvider.GetRequiredService<UserManager<TestUser>>();
 
         IdentityResult firstResult = await userManager.CreateAsync(
             new TestUser { UserName = "alice" },
             Password);
+        await Task.Delay(TimeSpan.FromMilliseconds(200));
         IdentityResult secondResult = await userManager.CreateAsync(
             new TestUser { UserName = "bob" },
             Password);
@@ -241,7 +246,8 @@ public sealed class PasswordScreeningIdentityPipelineTests
         HttpMessageHandler handler,
         Action<PasswordScreeningValidatorOptions>? configureValidator = null,
         bool registerUserState = false,
-        bool registerTokenProviders = false)
+        bool registerTokenProviders = false,
+        Action<HibpRangeCacheOptions>? configureCache = null)
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -268,7 +274,7 @@ public sealed class PasswordScreeningIdentityPipelineTests
                 options.UserAgent = "BreachScreening.Tests/1.0";
             })
             .ConfigurePrimaryHttpMessageHandler(() => handler);
-        services.AddHibpRangeCache();
+        services.AddHibpRangeCache(configureCache);
         if (configureValidator is null)
         {
             services.AddPasswordScreeningValidator<TestUser>();

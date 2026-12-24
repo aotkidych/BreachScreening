@@ -10,7 +10,7 @@ namespace BreachScreening.Password.Hibp.Cache.Tests;
 public sealed class CachingHibpRangeHandlerRaceTests
 {
     [Fact]
-    public async Task SendAsync_UsesFreshEntry_WhenSecondReadReturnsNewerValidatorlessEntry()
+    public async Task SendAsync_UsesFreshEntry_WhenSecondReadReturnsNewerEntryWithoutConditionalMetadata()
     {
         var proxy = DispatchProxy.Create<IFusionCache, ScriptedFusionCacheProxy>();
         var fake = (ScriptedFusionCacheProxy)(object)proxy;
@@ -32,7 +32,7 @@ public sealed class CachingHibpRangeHandlerRaceTests
     }
 
     [Fact]
-    public async Task SendAsync_RevalidatesFreshEntry_WhenSecondReadReturnsEntryWithValidators()
+    public async Task SendAsync_UsesFreshEntry_WhenSecondReadReturnsEntryWithConditionalMetadata()
     {
         var proxy = DispatchProxy.Create<IFusionCache, ScriptedFusionCacheProxy>();
         var fake = (ScriptedFusionCacheProxy)(object)proxy;
@@ -43,7 +43,7 @@ public sealed class CachingHibpRangeHandlerRaceTests
             ETag = "\"etag-b\""
         };
         var inner = new StubHttpMessageHandler(
-            (_, _) => new HttpResponseMessage(HttpStatusCode.NotModified));
+            (_, _) => throw new InvalidOperationException("Inner handler should not be called."));
         var handler = new CachingHibpRangeHandler(new FakeFusionCacheProvider(proxy))
         {
             InnerHandler = inner
@@ -53,8 +53,7 @@ public sealed class CachingHibpRangeHandlerRaceTests
         string body = await SendAsync(client);
 
         Assert.Equal("Beta:22", body);
-        Assert.Equal(1, inner.CallCount);
-        Assert.Equal("\"etag-b\"", inner.IfNoneMatch);
+        Assert.Equal(0, inner.CallCount);
         Assert.Equal(2, fake.GetCallCount);
     }
 

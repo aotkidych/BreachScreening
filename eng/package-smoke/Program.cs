@@ -26,7 +26,11 @@ internal static class Program
             options.UserAgent = "BreachScreening.PackageSmoke/1.0";
             options.HashAlgorithm = HibpHashAlgorithm.Ntlm;
         });
-        services.AddHibpRangeCache();
+        services.AddHibpRangeCache(options =>
+        {
+            options.Duration = TimeSpan.FromMilliseconds(100);
+            options.FailSafeMaxDuration = TimeSpan.FromMinutes(1);
+        });
         services.AddPasswordScreeningValidator<SmokeUser>();
 
         await using ServiceProvider provider = services.BuildServiceProvider();
@@ -41,19 +45,17 @@ internal static class Program
             new PasswordScreeningContext("password"));
         PasswordScreeningResult second = await screening.ScreenAsync(
             new PasswordScreeningContext("password"));
-        PasswordScreeningResult third = await screening.ScreenAsync(
-            new PasswordScreeningContext("password"));
 
-        if (!first.IsBreached || !second.IsBreached || !third.IsBreached)
+        if (!first.IsBreached || !second.IsBreached)
         {
             throw new InvalidOperationException(
-                "Expected breached results for initial, revalidated, and stale-fallback screenings.");
+                "Expected breached results for initial and fresh-cache-hit screenings.");
         }
 
-        if (!server.ReceivedIfNoneMatchOnSecondRequest)
+        if (server.RequestCount != 1)
         {
             throw new InvalidOperationException(
-                "Expected the cache handler to send If-None-Match during revalidation.");
+                $"Expected 1 HTTP request after the fresh cache hit, got {server.RequestCount}.");
         }
 
         IdentityResult identityResult =
@@ -64,6 +66,30 @@ internal static class Program
             throw new InvalidOperationException(
                 $"Expected Identity validator to reject the breached smoke password, " +
                 $"got: {string.Join(", ", identityResult.Errors.Select(error => error.Code))}");
+        }
+
+        await Task.Delay(TimeSpan.FromMilliseconds(300));
+        PasswordScreeningResult third = await screening.ScreenAsync(
+            new PasswordScreeningContext("password"));
+        if (!third.IsBreached)
+        {
+            throw new InvalidOperationException(
+                "Expected a breached result from the conditional revalidation.");
+        }
+
+        if (!server.ReceivedIfNoneMatchOnRevalidationRequest)
+        {
+            throw new InvalidOperationException(
+                "Expected the cache handler to send If-None-Match during revalidation.");
+        }
+
+        await Task.Delay(TimeSpan.FromMilliseconds(300));
+        PasswordScreeningResult fourth = await screening.ScreenAsync(
+            new PasswordScreeningContext("password"));
+        if (!fourth.IsBreached)
+        {
+            throw new InvalidOperationException(
+                "Expected a breached result from the stale cache fallback.");
         }
 
         if (cache.DefaultEntryOptions.Duration <= TimeSpan.Zero)
@@ -90,7 +116,7 @@ internal static class Program
         private readonly CancellationTokenSource _cts = new();
         private readonly Task _acceptLoop;
         private int _requestCount;
-        private volatile bool _receivedIfNoneMatchOnSecondRequest;
+        private volatile bool _receivedIfNoneMatchOnRevalidationRequest;
 
         public LocalRangeServer()
         {
@@ -104,7 +130,8 @@ internal static class Program
 
         public int RequestCount => Volatile.Read(ref _requestCount);
 
-        public bool ReceivedIfNoneMatchOnSecondRequest => _receivedIfNoneMatchOnSecondRequest;
+        public bool ReceivedIfNoneMatchOnRevalidationRequest =>
+            _receivedIfNoneMatchOnRevalidationRequest;
 
         private async Task AcceptLoopAsync(CancellationToken cancellationToken)
         {
@@ -147,7 +174,7 @@ internal static class Program
                             "If-None-Match: \"smoke-etag\"",
                             StringComparison.OrdinalIgnoreCase))
                     {
-                        _receivedIfNoneMatchOnSecondRequest = true;
+                        _receivedIfNoneMatchOnRevalidationRequest = true;
                     }
 
                     byte[] response = index == 0

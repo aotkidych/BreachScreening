@@ -1,7 +1,8 @@
 namespace BreachScreening.Password.Hibp.Cache;
 
 /// <summary>
-/// Cached HIBP password range response with validators used for conditional requests.
+/// Cached HIBP password range response with conditional metadata (ETag / Last-Modified)
+/// used for conditional requests.
 /// </summary>
 public sealed class HibpRangeCacheEntry
 {

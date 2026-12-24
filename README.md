@@ -16,7 +16,7 @@ The HIBP provider uses the [Have I Been Pwned Pwned Passwords API](https://havei
 - **Provider-agnostic core** — the screening contract is independent of the breach data source; multiple `IPasswordScreeningProvider` implementations compose in order via `CompositePasswordScreeningService`.
 - **ASP.NET Core Identity integration** — validates new and changed passwords through `IPasswordValidator<TUser>`.
 - **Configurable unavailable policy** — fail open (`Allow`), fail closed (`Reject`), or allow with `AllowAndRequireChange`.
-- **Optional response caching** — FusionCache-based range caching with conditional revalidation and stale fallback.
+- **Optional response caching** — FusionCache-based range caching with fresh-hit serving, stale conditional revalidation, and stale fallback.
 - **Resilient HTTP** — built-in outbound rate limiting, automatic response decompression, and host-configurable retries and timeouts.
 - **Observable** — `System.Diagnostics.Metrics` metrics and standard `ILogger<T>` logging, collected only when the host subscribes.
 - **Trim/AOT compatible** — libraries are annotated with `IsTrimmable` and `IsAotCompatible`.

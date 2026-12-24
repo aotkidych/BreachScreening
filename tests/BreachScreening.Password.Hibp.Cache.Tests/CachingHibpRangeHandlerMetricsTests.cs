@@ -16,14 +16,19 @@ public sealed class CachingHibpRangeHandlerMetricsTests
     {
         using var capture = new MetricsCapture();
         using var metrics = new HibpRangeCacheMetrics();
-        await using ServiceProvider provider = CreateProvider();
+        await using ServiceProvider provider = CreateProvider(options =>
+        {
+            options.Duration = TimeSpan.FromMilliseconds(50);
+            options.FailSafeMaxDuration = TimeSpan.FromMinutes(1);
+        });
         var inner = new StubHttpMessageHandler((index, _) => index == 0
-            ? OkWithValidators("Alpha:1", "\"etag-a\"")
+            ? OkWithConditionalMetadata("Alpha:1", "\"etag-a\"")
             : new HttpResponseMessage(HttpStatusCode.NotModified));
         using var client = CreateClient(provider, inner, metrics);
         var uri = new Uri("https://example.com/range/ABCDE");
 
         await SendAsync(client, uri);
+        await Task.Delay(TimeSpan.FromMilliseconds(200));
         await SendAsync(client, uri);
 
         var requests = capture.LongMeasurements
@@ -44,14 +49,19 @@ public sealed class CachingHibpRangeHandlerMetricsTests
     {
         using var capture = new MetricsCapture();
         using var metrics = new HibpRangeCacheMetrics();
-        await using ServiceProvider provider = CreateProvider();
+        await using ServiceProvider provider = CreateProvider(options =>
+        {
+            options.Duration = TimeSpan.FromMilliseconds(50);
+            options.FailSafeMaxDuration = TimeSpan.FromMinutes(1);
+        });
         var inner = new StubHttpMessageHandler((index, _) => index == 0
-            ? OkWithValidators("Alpha:1", "\"etag-a\"")
-            : OkWithValidators("Beta:22", "\"etag-b\""));
+            ? OkWithConditionalMetadata("Alpha:1", "\"etag-a\"")
+            : OkWithConditionalMetadata("Beta:22", "\"etag-b\""));
         using var client = CreateClient(provider, inner, metrics);
         var uri = new Uri("https://example.com/range/ABCDE");
 
         await SendAsync(client, uri);
+        await Task.Delay(TimeSpan.FromMilliseconds(200));
         await SendAsync(client, uri);
 
         var requests = capture.LongMeasurements
@@ -66,7 +76,35 @@ public sealed class CachingHibpRangeHandlerMetricsTests
     }
 
     [Fact]
-    public async Task SendAsync_RecordsMissThenHit_WhenSuccessfulResponseHasNoValidators()
+    public async Task SendAsync_RecordsHit_WhenFreshCachedEntryHasConditionalMetadata()
+    {
+        using var capture = new MetricsCapture();
+        using var metrics = new HibpRangeCacheMetrics();
+        await using ServiceProvider provider = CreateProvider();
+        var inner = new StubHttpMessageHandler((_, _) =>
+            OkWithConditionalMetadata("Alpha:1", "\"etag-a\""));
+        using var client = CreateClient(provider, inner, metrics);
+        var uri = new Uri("https://example.com/range/ABCDE");
+
+        await SendAsync(client, uri);
+        await SendAsync(client, uri);
+
+        Assert.Equal(1, inner.CallCount);
+        var requests = capture.LongMeasurements
+            .Where(m => m.Name == "hibp_range_cache.requests")
+            .ToList();
+        Assert.Equal(2, requests.Count);
+        Assert.Equal("miss", requests[0].Tags["outcome"]);
+        Assert.Equal("hit", requests[1].Tags["outcome"]);
+
+        var bytesSaved = Assert.Single(
+            capture.LongMeasurements,
+            m => m.Name == "hibp_range_cache.bytes_saved");
+        Assert.Equal(Encoding.UTF8.GetByteCount("Alpha:1"), bytesSaved.Value);
+    }
+
+    [Fact]
+    public async Task SendAsync_RecordsMissThenHit_WhenSuccessfulResponseHasNoConditionalMetadata()
     {
         using var capture = new MetricsCapture();
         using var metrics = new HibpRangeCacheMetrics();
@@ -140,14 +178,19 @@ public sealed class CachingHibpRangeHandlerMetricsTests
     {
         using var capture = new MetricsCapture();
         using var metrics = new HibpRangeCacheMetrics();
-        await using ServiceProvider provider = CreateProvider();
+        await using ServiceProvider provider = CreateProvider(options =>
+        {
+            options.Duration = TimeSpan.FromMilliseconds(50);
+            options.FailSafeMaxDuration = TimeSpan.FromMinutes(1);
+        });
         var inner = new StubHttpMessageHandler((index, _) => index == 0
-            ? OkWithValidators("Alpha:1", "\"etag-a\"")
+            ? OkWithConditionalMetadata("Alpha:1", "\"etag-a\"")
             : throw new HttpRequestException("HIBP unavailable"));
         using var client = CreateClient(provider, inner, metrics);
         var uri = new Uri("https://example.com/range/ABCDE");
 
         await SendAsync(client, uri);
+        await Task.Delay(TimeSpan.FromMilliseconds(200));
         await SendAsync(client, uri);
 
         var requests = capture.LongMeasurements
@@ -195,7 +238,7 @@ public sealed class CachingHibpRangeHandlerMetricsTests
     }
 
     [Fact]
-    public async Task SendAsync_RecordsBypass_WhenNotModifiedAfterValidatorlessEntryExpires()
+    public async Task SendAsync_RecordsBypass_WhenNotModifiedAfterEntryWithoutConditionalMetadataExpires()
     {
         using var capture = new MetricsCapture();
         using var metrics = new HibpRangeCacheMetrics();
@@ -228,7 +271,7 @@ public sealed class CachingHibpRangeHandlerMetricsTests
     }
 
     [Fact]
-    public async Task SendAsync_RecordsRefreshed_WhenValidatorlessEntryExpiresAndRequestSucceeds()
+    public async Task SendAsync_RecordsRefreshed_WhenEntryWithoutConditionalMetadataExpiresAndRequestSucceeds()
     {
         using var capture = new MetricsCapture();
         using var metrics = new HibpRangeCacheMetrics();
@@ -294,7 +337,7 @@ public sealed class CachingHibpRangeHandlerMetricsTests
             Content = new StringContent(body, Encoding.UTF8)
         };
 
-    private static HttpResponseMessage OkWithValidators(string body, string etag)
+    private static HttpResponseMessage OkWithConditionalMetadata(string body, string etag)
     {
         HttpResponseMessage response = Ok(body);
         response.Headers.ETag = new EntityTagHeaderValue(etag);

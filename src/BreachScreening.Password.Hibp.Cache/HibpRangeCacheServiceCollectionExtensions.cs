@@ -11,7 +11,11 @@ namespace BreachScreening.Password.Hibp.Cache;
 
 public static class HibpRangeCacheServiceCollectionExtensions
 {
+    private const double MemoryCacheCompactionPercentage = 0.05;
     private static readonly object MemoryCacheKey = new();
+
+    internal static long CalculateMemoryCacheSizeLimit(int maxEntries) =>
+        (long)Math.Ceiling(maxEntries / (1d - MemoryCacheCompactionPercentage));
 
     public static IFusionCacheBuilder AddHibpRangeCache(
         this IServiceCollection services,
@@ -36,7 +40,8 @@ public static class HibpRangeCacheServiceCollectionExtensions
         // Use a dedicated memory cache so the host's IMemoryCache and MemoryCacheOptions
         // remain isolated. Size is measured in entries (Size = 1 per cached range). With
         // Add-Padding enabled, each response body is larger, so actual memory is roughly
-        // maxEntries * body size.
+        // sizeLimit * body size. MemoryCache's default compaction removes ~5% of SizeLimit,
+        // so add headroom to keep the post-compaction watermark at or above MaxEntries.
         services.AddKeyedSingleton<IMemoryCache>(
             MemoryCacheKey,
             (provider, _) =>
@@ -46,7 +51,7 @@ public static class HibpRangeCacheServiceCollectionExtensions
 
                 return new MemoryCache(new MemoryCacheOptions
                 {
-                    SizeLimit = cacheOptions.MaxEntries
+                    SizeLimit = CalculateMemoryCacheSizeLimit(cacheOptions.MaxEntries)
                 });
             });
 
