@@ -31,7 +31,7 @@ using BreachScreening.Password.Hibp;
 builder.Services.AddHibpPasswordScreening(options =>
 {
     options.BaseAddress = new Uri("https://api.pwnedpasswords.com/");
-    options.UserAgent = "MyApp/1.0";
+    options.UserAgent = "BreachScreening.Password.Hibp/1.0.0";
 });
 
 builder.Services.AddPasswordScreeningValidator<ApplicationUser>();

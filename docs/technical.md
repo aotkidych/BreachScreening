@@ -50,7 +50,7 @@ Range responses are read with a 1 MiB cap; a larger response is reported as `Not
 services.AddHibpPasswordScreening(options =>
 {
     options.BaseAddress = new Uri("https://api.pwnedpasswords.com/");
-    options.UserAgent = "MyApp/1.0";
+    options.UserAgent = "BreachScreening.Password.Hibp/1.0.0";
 });
 
 var result = await screeningService.ScreenAsync(
@@ -91,7 +91,7 @@ services.AddSingleton<IPasswordScreeningProvider>(localProvider);
 services.AddHibpPasswordScreening(options =>
 {
     options.BaseAddress = new Uri("https://api.pwnedpasswords.com/");
-    options.UserAgent = "MyApp/1.0";
+    options.UserAgent = "BreachScreening.Password.Hibp/1.0.0";
 });
 services.AddPasswordScreening(); // optional/idempotent; also called by AddHibpPasswordScreening
 ```
@@ -148,7 +148,7 @@ services.AddSingleton<IPasswordScreeningProvider>(
 services.AddHibpPasswordScreening(options =>
 {
     options.BaseAddress = new Uri("https://api.pwnedpasswords.com/");
-    options.UserAgent = "MyApp/1.0";
+    options.UserAgent = "BreachScreening.Password.Hibp/1.0.0";
 });
 
 services.AddPasswordScreening(); // idempotent; also called by AddHibpPasswordScreening
@@ -178,6 +178,8 @@ Provider checklist:
 - Do not log or persist `context.Password`; hash locally before lookup.
 - Register with the lifetime that matches its dependencies; a singleton provider must not capture scoped services.
 - Registration order is priority order: before HIBP to short-circuit on `Breached` or `NotBreached`, after HIBP to act as fallback when HIBP returns `NotVerified`.
+
+## ASP.NET Core Identity integration
 
 Passwords are limited to `PasswordScreeningContext.MaxPasswordLength` characters (1,024). Longer values are rejected by `PasswordScreeningContext` with `ArgumentOutOfRangeException`; the Identity validator rejects them with error code `PasswordTooLong` without calling the screening service.
 
@@ -286,7 +288,7 @@ builder.Services
     .AddHibpPasswordScreening(options =>
     {
         options.BaseAddress = new Uri("https://api.pwnedpasswords.com/");
-        options.UserAgent = "MyApp/1.0";
+        options.UserAgent = "BreachScreening.Password.Hibp/1.0.0";
         options.Timeout = TimeSpan.FromSeconds(10);
     })
     .AddStandardResilienceHandler(options =>
@@ -324,7 +326,7 @@ builder.Services
     .AddHibpPasswordScreening(options =>
     {
         options.BaseAddress = new Uri("https://api.pwnedpasswords.com/");
-        options.UserAgent = "MyApp/1.0";
+        options.UserAgent = "BreachScreening.Password.Hibp/1.0.0";
         options.Timeout = TimeSpan.FromSeconds(10);
 
         // Defaults shown; override or disable as needed.
@@ -350,7 +352,7 @@ builder.Services
     .AddHibpPasswordScreening(options =>
     {
         options.BaseAddress = new Uri("https://api.pwnedpasswords.com/");
-        options.UserAgent = "MyApp/1.0";
+        options.UserAgent = "BreachScreening.Password.Hibp/1.0.0";
         options.Timeout = TimeSpan.FromSeconds(10);
     })
     .AddStandardResilienceHandler(options =>

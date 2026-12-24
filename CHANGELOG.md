@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Each source package now ships its own NuGet README instead of reusing the repository root README.
+
 ## [1.0.0-preview.3] - 2026-12-24
 
 ### Changed
