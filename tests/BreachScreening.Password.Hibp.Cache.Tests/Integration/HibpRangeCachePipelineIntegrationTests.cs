@@ -180,6 +180,45 @@ public sealed class HibpRangeCachePipelineIntegrationTests
     }
 
     [Fact]
+    public async Task StaleCompressedCachedBody_IsServedOnTransportFailure()
+    {
+        using var capture = new MetricsCapture();
+        byte[] rawBody = Encoding.UTF8.GetBytes(
+            string.Concat(Enumerable.Repeat($"{Sha1Suffix}:3\r\n", 500)));
+        var handler = new StubHttpMessageHandler((index, _) => index == 0
+            ? OkWithConditionalMetadata(Encoding.UTF8.GetString(rawBody), "\"etag-v1\"")
+            : throw new HttpRequestException("HIBP unavailable"));
+        await using ServiceProvider provider = CreateProvider(handler, options =>
+        {
+            options.Duration = TimeSpan.FromMilliseconds(50);
+            options.FailSafeMaxDuration = TimeSpan.FromMinutes(1);
+        });
+        var service = provider.GetRequiredService<IPasswordScreeningService>();
+        var cache = provider
+            .GetRequiredService<IFusionCacheProvider>()
+            .GetCache(HibpRangeCacheOptions.CacheName);
+
+        PasswordScreeningResult first = await service.ScreenAsync(
+            new PasswordScreeningContext(Password));
+        await Task.Delay(TimeSpan.FromMilliseconds(200));
+        PasswordScreeningResult second = await service.ScreenAsync(
+            new PasswordScreeningContext(Password));
+
+        Assert.Equal(PasswordScreeningStatus.Breached, first.Status);
+        Assert.Equal(PasswordScreeningStatus.Breached, second.Status);
+        Assert.Equal(3, second.Occurrences);
+        Assert.Equal(2, handler.CallCount);
+        Assert.Equal(["miss", "stale"], GetCacheOutcomes(capture));
+
+        HibpRangeCacheEntry? entry = await cache.GetOrDefaultAsync<HibpRangeCacheEntry?>(
+            CacheKey,
+            defaultValue: null);
+        Assert.NotNull(entry);
+        Assert.True(HibpRangeCacheCompression.IsCompressed(entry.Body));
+        Assert.Equal(rawBody, HibpRangeCacheCompression.Decompress(entry.Body));
+    }
+
+    [Fact]
     public async Task FreshEntryWithConditionalMetadata_IsServedFromCacheWithoutHttpRequest()
     {
         using var capture = new MetricsCapture();
