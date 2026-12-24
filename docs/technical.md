@@ -426,7 +426,7 @@ Keep `DefaultEntryOptions` values such as `Duration`, `FailSafeMaxDuration`, `Ma
 | `KeyPrefix` | `"BreachScreening.Password.Hibp:range:"` | Non-empty, non-whitespace string | No fixed limit |
 | `MaxEntries` | `1024` | `1` | `1,000,000` |
 | `Duration` | `72` hours | `> 0` (positive) | `365` days |
-| `FailSafeMaxDuration` | `14` days | `>= Duration` | `365` days |
+| `FailSafeMaxDuration` | `7` days | `>= Duration` | `365` days |
 
 Invalid option values fail startup with `OptionsValidationException`.
 
@@ -490,15 +490,15 @@ Keep production connection strings and credentials out of committed `appsettings
 
 ### Is caching worth it?
 
-The range cache only helps when the same 5-character SHA-1 prefix is screened again within `Duration`; there are 1,048,576 possible prefixes, so hit rates depend heavily on password distribution and traffic volume. The default `Duration` is 72 hours (with `FailSafeMaxDuration` of 7 days); shorter values improve breach-data freshness, while longer values mainly help low-volume/skewed workloads and proportionally widen the distributed working set. The simulated outcomes below use a 48-hour window and scale roughly linearly with the freshness window:
+The range cache only helps when the same 5-character SHA-1 prefix is screened again within `Duration`; there are 1,048,576 possible prefixes, so hit rates depend heavily on password distribution and traffic volume. The default `Duration` is 72 hours (with `FailSafeMaxDuration` of 7 days); shorter values improve breach-data freshness, while longer values mainly help low-volume/skewed workloads and proportionally widen the distributed working set. The simulated outcomes below use a 48-hour window; longer freshness windows increase reuse opportunities and widen the distributed working set:
 
-- **Random/strong passwords (uniform prefixes):** L1 hit rates stay around `0.1%` at up to `100,000` validations/day, saving roughly `16 MB` per 48 hours at `100,000/day` (against `~16.4 GB` of HIBP traffic, assuming `~80 KB` per response). The default 1,024-entry in-memory cache (~80 MB with padding) mostly holds one-time prefixes.
+- **Random/strong passwords (uniform prefixes):** L1 hit rates stay around `0.1%` at up to `100,000` validations/day, saving roughly `16 MB` per 48 hours at `100,000/day` (against `~16.4 GB` of HIBP traffic, assuming `~80 KB` per response). The default 1,024-entry in-memory cache (~84 MB with padding) mostly holds one-time prefixes.
 - **Skewed/human-chosen passwords:** simulated L1 hit rates are roughly `37–43%` (up to ~39% at `1,000/day` and ~43% at `100,000/day`), with L2 adding more hits at higher volume. Savings range from tens of MB per 48 hours at low volume to several GB at high volume (e.g. `~7 GB` saved at `100,000/day`).
-- **Common/top passwords:** this is the best case. They cluster on a small set of prefixes, so repeated attempts keep those ranges hot in L1 and serve hits without HIBP calls (simulated bot-style traffic: `~85–90%` L1 hits). The cache stores only prefix-keyed HIBP range responses, never plaintext passwords, and the same response serves every password sharing that prefix (results are unchanged). In contrast, floods of unique passwords create cold entries, churn L1, and write-amplify L2.
+- **Repeated common/top passwords:** this is the best case. SHA-1 prefixes of distinct passwords are uniformly distributed (for example, 1,000 unique top passwords produce roughly 1,000 distinct prefixes), so the benefit comes from repeated attempts using the same popular passwords/prefixes keeping those ranges hot in L1 and serving hits without HIBP calls (simulated bot-style traffic: `~85–90%` L1 hits). The cache stores only prefix-keyed HIBP range responses, never plaintext passwords, and the same response serves every password sharing that prefix (results are unchanged). In contrast, floods of unique passwords create cold entries, churn L1, and write-amplify L2.
 - **Distributed L2 trade-off:** every unique miss writes the full response body to the distributed cache. For random traffic at `100,000` validations/day, that is roughly `15 GB` written to Redis per 48 hours to save only `~1.5 GB` of HIBP traffic; L2 is worthwhile mainly with many instances sharing traffic or a high collective hit rate. `MaxEntries` bounds only L1.
 - **Operational note:** HIBP Pwned Passwords is free and requires no API key, so caching primarily saves latency/bandwidth and smooths bursts. Stale fallback only covers prefixes already cached (a fresh "not breached" range may be up to `Duration` old), and responses with `ETag`/`Last-Modified` send a conditional HTTP request once stale (`304` saves body bytes, not the request).
 
-For typical signup/change-password traffic (thousands per day with strong passwords), caching is optional. Measure `hibp_range_cache.requests` outcomes and `hibp_range_cache.bytes_saved` before relying on it or adding a distributed cache.
+For typical signup/change-password traffic (thousands per day with strong passwords), caching is optional. The host should subscribe to both the library's `hibp_range_cache.*` metrics and FusionCache's metrics, and use them to measure hit/miss outcomes, bytes saved, evictions, and storage behavior before relying on caching or adding a distributed cache.
 
 ### Cache memory estimate
 
@@ -524,7 +524,7 @@ Response bodies are buffered with a 1 MiB cap, enforced while reading (so oversi
 
 ### Cache metrics
 
-When `AddHibpRangeCache` is registered, the handler emits two counters on `HibpRangeCacheDiagnostics.MeterName` (`BreachScreening.Password.Hibp.Cache`). The cache package has its own meter, separate from `BreachScreening.Password.Hibp`, so add it to your OpenTelemetry subscription (if you do not subscribe, no listener is attached and the instruments are disabled with negligible overhead):
+When `AddHibpRangeCache` is registered, the handler emits two counters on `HibpRangeCacheDiagnostics.MeterName` (`BreachScreening.Password.Hibp.Cache`). The cache package has its own meter, separate from `BreachScreening.Password.Hibp`, so the host should add it to its OpenTelemetry subscription and use it together with the FusionCache metrics described below; if the host does not subscribe, no listener is attached and the instruments are disabled with negligible overhead. The library only exposes instruments and does not collect, store, or export metrics itself:
 
 ```csharp
 using BreachScreening.Password.Hibp.Cache;
@@ -550,7 +550,7 @@ Each completed request records exactly one `requests` outcome (`bytes_saved` onl
 - `FusionCacheDiagnostics.MeterNameMemoryLevel` (`ZiggyCreatures.Caching.Fusion.Memory`) — memory level: `fusioncache.memory.hit`, `fusioncache.memory.miss`, `fusioncache.memory.evict`
 - Add `FusionCacheDiagnostics.MeterNameDistributedLevel` / `FusionCacheDiagnostics.MeterNameBackplane` if you configure a distributed cache (L2) or backplane (see [Distributed cache (L2)](#distributed-cache-l2))
 
-Filter by the `fusioncache.cache.name` tag (`BreachScreening.Password.Hibp.RangeCache` for the HIBP range cache) to exclude other FusionCache instances in the host. FusionCache's metrics are emitted only when its meters are subscribed; there is no separate FusionCache enable option. The `ZiggyCreatures.FusionCache.OpenTelemetry` package offers `.AddFusionCacheInstrumentation()` as an alternative to manual `AddMeter` calls.
+Filter by the `fusioncache.cache.name` tag (`BreachScreening.Password.Hibp.RangeCache` for the HIBP range cache) to exclude other FusionCache instances in the host. FusionCache's metrics are emitted only when its meters are subscribed; there is no separate FusionCache enable option. The host should subscribe to these FusionCache meters alongside `HibpRangeCacheDiagnostics.MeterName` and use both metric sources when evaluating cache behavior and tuning options. The `ZiggyCreatures.FusionCache.OpenTelemetry` package offers `.AddFusionCacheInstrumentation()` as an alternative to manual `AddMeter` calls.
 
 ## Building and testing locally
 

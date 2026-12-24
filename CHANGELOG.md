@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-preview.3] - 2026-12-24
+
+### Changed
+
+- HIBP range cache now serves fresh entries directly for the full `Duration` (including entries with `ETag` / `Last-Modified`) and only sends conditional revalidation requests after an entry becomes stale; a `304 Not Modified` refreshes the freshness and fail-safe windows.
+- Updated HIBP range cache default `Duration` to 72 hours; `FailSafeMaxDuration` remains 7 days.
+- Added 5% `MemoryCache` compaction headroom (`SizeLimit = ceil(MaxEntries / 0.95)`) so the post-compaction low watermark stays at or above `MaxEntries`.
+- Clarified HIBP range cache terminology, behavior, eviction, memory documentation, and why repeated popular passwords—not distinct top-list passwords—drive L1 cache hits.
+
 ## [1.0.0-preview.2] - 2026-12-23
 
 ### Changed
@@ -26,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - MVC Identity sample, unit/integration/contract/property tests, Trim/AOT analysis, MinVer versioning, and package smoke checks.
 - CI workflows for build/test/packaging, vulnerability scanning, Semgrep, live HIBP tests, and mutation testing.
 
-[Unreleased]: https://github.com/aotkidych/BreachScreening/compare/v1.0.0-preview.2...HEAD
+[Unreleased]: https://github.com/aotkidych/BreachScreening/compare/v1.0.0-preview.3...HEAD
+[1.0.0-preview.3]: https://github.com/aotkidych/BreachScreening/compare/v1.0.0-preview.2...v1.0.0-preview.3
 [1.0.0-preview.2]: https://github.com/aotkidych/BreachScreening/compare/v1.0.0-preview.1...v1.0.0-preview.2
 [1.0.0-preview.1]: https://github.com/aotkidych/BreachScreening/releases/tag/v1.0.0-preview.1
