@@ -9,13 +9,13 @@ using ZiggyCreatures.Caching.Fusion;
 
 namespace BreachScreening.Password.Hibp.Cache.Tests;
 
-public sealed class CachingHibpRangeHandlerTests
+public sealed class CachingHibpPrefixRangeHandlerTests
 {
     [Fact]
-    public void CachingHibpRangeHandler_ThrowsArgumentNullException_WhenCacheProviderIsNull()
+    public void CachingHibpPrefixRangeHandler_ThrowsArgumentNullException_WhenCacheProviderIsNull()
     {
         Assert.Throws<ArgumentNullException>(() =>
-            new CachingHibpRangeHandler(null!));
+            new CachingHibpPrefixRangeHandler(null!));
     }
 
     [Fact]
@@ -32,7 +32,7 @@ public sealed class CachingHibpRangeHandlerTests
             1 => OkWithConditionalMetadata("Beta:2", "\"etag-b\""),
             _ => new HttpResponseMessage(HttpStatusCode.NotModified)
         });
-        var handler = new CachingHibpRangeHandler(
+        var handler = new CachingHibpPrefixRangeHandler(
             cacheProvider,
             Options.Create(new HibpRangeCacheOptions { KeyPrefix = "test:" }))
         {
@@ -73,7 +73,7 @@ public sealed class CachingHibpRangeHandlerTests
         services.AddHibpRangeCache();
         await using ServiceProvider provider = services.BuildServiceProvider();
         var cacheProvider = provider.GetRequiredService<IFusionCacheProvider>();
-        var handler = new CachingHibpRangeHandler(cacheProvider)
+        var handler = new CachingHibpPrefixRangeHandler(cacheProvider)
         {
             InnerHandler = new StubHttpMessageHandler((_, _) =>
                 new HttpResponseMessage(HttpStatusCode.NotModified))
@@ -102,7 +102,7 @@ public sealed class CachingHibpRangeHandlerTests
         var inner = new StubHttpMessageHandler((index, _) => index == 0
             ? OkWithLastModified("Alpha:1", lastModified)
             : new HttpResponseMessage(HttpStatusCode.NotModified));
-        var handler = new CachingHibpRangeHandler(cacheProvider)
+        var handler = new CachingHibpPrefixRangeHandler(cacheProvider)
         {
             InnerHandler = inner
         };
@@ -137,7 +137,7 @@ public sealed class CachingHibpRangeHandlerTests
         await using ServiceProvider provider = services.BuildServiceProvider();
         var cacheProvider = provider.GetRequiredService<IFusionCacheProvider>();
         var inner = new StubHttpMessageHandler((_, _) => new HttpResponseMessage(HttpStatusCode.OK));
-        var handler = new CachingHibpRangeHandler(cacheProvider)
+        var handler = new CachingHibpPrefixRangeHandler(cacheProvider)
         {
             InnerHandler = inner
         };
@@ -170,7 +170,7 @@ public sealed class CachingHibpRangeHandlerTests
         var cache = cacheProvider.GetCache(HibpRangeCacheOptions.CacheName);
         var inner = new StubHttpMessageHandler((_, _) =>
             new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
-        var handler = new CachingHibpRangeHandler(cacheProvider)
+        var handler = new CachingHibpPrefixRangeHandler(cacheProvider)
         {
             InnerHandler = inner
         };
@@ -200,12 +200,12 @@ public sealed class CachingHibpRangeHandlerTests
             var response = new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new ByteArrayContent(
-                    new byte[CachingHibpRangeHandler.MaxResponseBodyBytes + 1])
+                    new byte[CachingHibpPrefixRangeHandler.MaxResponseBodyBytes + 1])
             };
             response.Headers.ETag = new EntityTagHeaderValue("\"etag\"");
             return response;
         });
-        var handler = new CachingHibpRangeHandler(cacheProvider)
+        var handler = new CachingHibpPrefixRangeHandler(cacheProvider)
         {
             InnerHandler = inner
         };
@@ -232,7 +232,7 @@ public sealed class CachingHibpRangeHandlerTests
         var inner = new StubHttpMessageHandler((_, _) =>
         {
             content = new UnreadableContent();
-            content.Headers.ContentLength = CachingHibpRangeHandler.MaxResponseBodyBytes + 1;
+            content.Headers.ContentLength = CachingHibpPrefixRangeHandler.MaxResponseBodyBytes + 1;
             var response = new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = content
@@ -240,7 +240,7 @@ public sealed class CachingHibpRangeHandlerTests
             response.Headers.ETag = new EntityTagHeaderValue("\"etag\"");
             return response;
         });
-        var handler = new CachingHibpRangeHandler(cacheProvider)
+        var handler = new CachingHibpPrefixRangeHandler(cacheProvider)
         {
             InnerHandler = inner
         };
@@ -265,12 +265,12 @@ public sealed class CachingHibpRangeHandlerTests
             var response = new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new ByteArrayContent(
-                    new byte[CachingHibpRangeHandler.MaxResponseBodyBytes])
+                    new byte[CachingHibpPrefixRangeHandler.MaxResponseBodyBytes])
             };
             response.Headers.ETag = new EntityTagHeaderValue("\"etag\"");
             return response;
         });
-        var handler = new CachingHibpRangeHandler(cacheProvider)
+        var handler = new CachingHibpPrefixRangeHandler(cacheProvider)
         {
             InnerHandler = inner
         };
@@ -281,7 +281,7 @@ public sealed class CachingHibpRangeHandlerTests
         byte[] body = await response.Content.ReadAsByteArrayAsync();
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal(CachingHibpRangeHandler.MaxResponseBodyBytes, body.Length);
+        Assert.Equal(CachingHibpPrefixRangeHandler.MaxResponseBodyBytes, body.Length);
     }
 
     [Fact]
@@ -300,7 +300,7 @@ public sealed class CachingHibpRangeHandlerTests
             response.Headers.ETag = new EntityTagHeaderValue("\"etag\"");
             return response;
         });
-        var handler = new CachingHibpRangeHandler(cacheProvider)
+        var handler = new CachingHibpPrefixRangeHandler(cacheProvider)
         {
             InnerHandler = inner
         };
@@ -328,7 +328,7 @@ public sealed class CachingHibpRangeHandlerTests
             1 => throw new HttpRequestException("HIBP unavailable"),
             _ => new HttpResponseMessage(HttpStatusCode.NotModified)
         });
-        var handler = new CachingHibpRangeHandler(cacheProvider)
+        var handler = new CachingHibpPrefixRangeHandler(cacheProvider)
         {
             InnerHandler = inner
         };
@@ -372,7 +372,7 @@ public sealed class CachingHibpRangeHandlerTests
             0 => OkWithConditionalMetadata("Alpha:1", "\"etag-a\""),
             _ => CancelAndThrow(cts)
         });
-        var handler = new CachingHibpRangeHandler(cacheProvider)
+        var handler = new CachingHibpPrefixRangeHandler(cacheProvider)
         {
             InnerHandler = inner
         };
@@ -410,7 +410,7 @@ public sealed class CachingHibpRangeHandlerTests
         var inner = new StubHttpMessageHandler((index, _) => index == 0
             ? OkWithConditionalMetadata("Alpha:1", "\"etag-a\"")
             : new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
-        var handler = new CachingHibpRangeHandler(cacheProvider)
+        var handler = new CachingHibpPrefixRangeHandler(cacheProvider)
         {
             InnerHandler = inner
         };
@@ -448,9 +448,9 @@ public sealed class CachingHibpRangeHandlerTests
             : new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new ByteArrayContent(
-                    new byte[CachingHibpRangeHandler.MaxResponseBodyBytes + 1])
+                    new byte[CachingHibpPrefixRangeHandler.MaxResponseBodyBytes + 1])
             });
-        var handler = new CachingHibpRangeHandler(cacheProvider)
+        var handler = new CachingHibpPrefixRangeHandler(cacheProvider)
         {
             InnerHandler = inner
         };
@@ -480,7 +480,7 @@ public sealed class CachingHibpRangeHandlerTests
         var cacheProvider = provider.GetRequiredService<IFusionCacheProvider>();
         var inner = new StubHttpMessageHandler((_, _) =>
             throw new HttpRequestException("HIBP unavailable"));
-        var handler = new CachingHibpRangeHandler(cacheProvider)
+        var handler = new CachingHibpPrefixRangeHandler(cacheProvider)
         {
             InnerHandler = inner
         };
@@ -504,7 +504,7 @@ public sealed class CachingHibpRangeHandlerTests
         var inner = new StubHttpMessageHandler((index, _) => index == 0
             ? OkWithConditionalMetadata("Alpha:1", "\"etag-a\"")
             : throw new HttpRequestException("HIBP unavailable"));
-        var handler = new CachingHibpRangeHandler(cacheProvider)
+        var handler = new CachingHibpPrefixRangeHandler(cacheProvider)
         {
             InnerHandler = inner
         };
@@ -538,7 +538,7 @@ public sealed class CachingHibpRangeHandlerTests
         var inner = new StubHttpMessageHandler((index, _) => index == 0
             ? OkWithBothConditionalMetadata("Alpha:1", "\"etag-a\"", lastModified)
             : new HttpResponseMessage(HttpStatusCode.NotModified));
-        var handler = new CachingHibpRangeHandler(cacheProvider)
+        var handler = new CachingHibpPrefixRangeHandler(cacheProvider)
         {
             InnerHandler = inner
         };
@@ -578,7 +578,7 @@ public sealed class CachingHibpRangeHandlerTests
             0 => OkWithConditionalMetadata("Alpha:1", "\"etag-a\""),
             _ => OkWithConditionalMetadata("Beta:2", "\"etag-b\"")
         });
-        var handler = new CachingHibpRangeHandler(cacheProvider)
+        var handler = new CachingHibpPrefixRangeHandler(cacheProvider)
         {
             InnerHandler = inner
         };
@@ -624,7 +624,7 @@ public sealed class CachingHibpRangeHandlerTests
         var inner = new StubHttpMessageHandler((index, _) => index == 0
             ? OkWithConditionalMetadata("Alpha:1", "\"etag-a\"")
             : OkWithConditionalMetadata("Beta:22", "\"etag-b\""));
-        var handler = new CachingHibpRangeHandler(cacheProvider)
+        var handler = new CachingHibpPrefixRangeHandler(cacheProvider)
         {
             InnerHandler = inner
         };
@@ -688,7 +688,7 @@ public sealed class CachingHibpRangeHandlerTests
         protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context)
         {
             byte[] chunk = new byte[16 * 1024];
-            int remaining = CachingHibpRangeHandler.MaxResponseBodyBytes + 1;
+            int remaining = CachingHibpPrefixRangeHandler.MaxResponseBodyBytes + 1;
             while (remaining > 0)
             {
                 int count = Math.Min(chunk.Length, remaining);

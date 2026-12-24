@@ -4,6 +4,7 @@ using System.Text;
 using BreachScreening.Password;
 using BreachScreening.Password.Hibp;
 using BreachScreening.Password.Hibp.Cache;
+using BreachScreening.Password.Hibp.Cache.Internal;
 using Microsoft.Extensions.DependencyInjection;
 using ZiggyCreatures.Caching.Fusion;
 
@@ -54,7 +55,7 @@ public sealed class CacheResilienceIntegrationTests
             CacheKey,
             defaultValue: null);
         Assert.NotNull(entry);
-        Assert.Equal(Encoding.UTF8.GetBytes($"{Sha1Suffix}:3"), entry.Body);
+        Assert.Equal(Encoding.UTF8.GetBytes($"{Sha1Suffix}:3"), HibpRangeCacheCompression.Decompress(entry.Body));
     }
 
     [Theory]

@@ -2,7 +2,7 @@
 
 Optional FusionCache-based caching for `BreachScreening.Password.Hibp` range responses.
 
-The cache stores successful HIBP range responses keyed by prefix URI and the `Add-Padding` header value. It never stores plaintext passwords or full password hashes.
+The cache stores successful HIBP range responses keyed by prefix URI and the `Add-Padding` header value. It never stores plaintext passwords or full password hashes. Compressible responses are stored as standard gzip bytes (~47% smaller than raw text on recorded fixtures) and decompressed on cache hits; tiny, incompressible, and legacy entries remain raw bytes.
 
 ## Install
 

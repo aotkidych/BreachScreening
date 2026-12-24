@@ -149,6 +149,37 @@ public sealed class HibpRangeCachePipelineIntegrationTests
     }
 
     [Fact]
+    public async Task LegacyRawCachedEntry_IsMatchedAsText()
+    {
+        using var capture = new MetricsCapture();
+        var handler = new StubHttpMessageHandler((_, _) =>
+            throw new InvalidOperationException("Inner handler should not be called."));
+        await using ServiceProvider provider = CreateProvider(handler);
+        var cache = provider
+            .GetRequiredService<IFusionCacheProvider>()
+            .GetCache(HibpRangeCacheOptions.CacheName);
+        byte[] rawBody = Encoding.UTF8.GetBytes($"{Sha1Suffix}:3");
+        await cache.SetAsync(
+            CacheKey,
+            new HibpRangeCacheEntry { Body = rawBody });
+        var service = provider.GetRequiredService<IPasswordScreeningService>();
+
+        PasswordScreeningResult result = await service.ScreenAsync(
+            new PasswordScreeningContext(Password));
+
+        Assert.Equal(PasswordScreeningStatus.Breached, result.Status);
+        Assert.Equal(3, result.Occurrences);
+        Assert.Equal(0, handler.CallCount);
+        Assert.False(HibpRangeCacheCompression.IsCompressed(rawBody));
+        Assert.Equal(["hit"], GetCacheOutcomes(capture));
+
+        var bytesSaved = Assert.Single(
+            capture.LongMeasurements,
+            measurement => measurement.Name == "hibp_range_cache.bytes_saved");
+        Assert.Equal(rawBody.Length, bytesSaved.Value);
+    }
+
+    [Fact]
     public async Task FreshEntryWithConditionalMetadata_IsServedFromCacheWithoutHttpRequest()
     {
         using var capture = new MetricsCapture();
@@ -294,7 +325,7 @@ public sealed class HibpRangeCachePipelineIntegrationTests
         var handler = new StubHttpMessageHandler((index, _) => index == 0
             ? OkWithConditionalMetadata($"{Sha1Suffix}:3", "\"etag-v1\"")
             : OkWithConditionalMetadata(
-                new string('A', CachingHibpRangeHandler.MaxResponseBodyBytes + 1),
+                new string('A', CachingHibpPrefixRangeHandler.MaxResponseBodyBytes + 1),
                 "\"etag-v2\""));
         await using ServiceProvider provider = CreateProvider(handler, options =>
         {
@@ -320,7 +351,7 @@ public sealed class HibpRangeCachePipelineIntegrationTests
             CacheKey,
             defaultValue: null);
         Assert.NotNull(entry);
-        Assert.Equal(Encoding.UTF8.GetBytes($"{Sha1Suffix}:3"), entry.Body);
+        Assert.Equal(Encoding.UTF8.GetBytes($"{Sha1Suffix}:3"), HibpRangeCacheCompression.Decompress(entry.Body));
         Assert.Equal("\"etag-v1\"", entry.ETag);
     }
 
@@ -358,7 +389,7 @@ public sealed class HibpRangeCachePipelineIntegrationTests
             CacheKey,
             defaultValue: null);
         Assert.NotNull(entry);
-        Assert.Equal(Encoding.UTF8.GetBytes($"{Sha1Suffix}:3"), entry.Body);
+        Assert.Equal(Encoding.UTF8.GetBytes($"{Sha1Suffix}:3"), HibpRangeCacheCompression.Decompress(entry.Body));
     }
 
     [Fact]
@@ -397,7 +428,7 @@ public sealed class HibpRangeCachePipelineIntegrationTests
             CacheKey,
             defaultValue: null);
         Assert.NotNull(entry);
-        Assert.Equal(Encoding.UTF8.GetBytes($"{Sha1Suffix}:3"), entry.Body);
+        Assert.Equal(Encoding.UTF8.GetBytes($"{Sha1Suffix}:3"), HibpRangeCacheCompression.Decompress(entry.Body));
     }
 
     [Fact]
@@ -463,7 +494,7 @@ public sealed class HibpRangeCachePipelineIntegrationTests
             CacheKey,
             defaultValue: null);
         Assert.NotNull(entry);
-        Assert.Equal(bodyLength, entry.Body.Length);
+        Assert.Equal(bodyLength, HibpRangeCacheCompression.Decompress(entry.Body).Length);
         Assert.Contains(entry.ETag, new[] { "\"etag-v1\"", "\"etag-v2\"" });
     }
 

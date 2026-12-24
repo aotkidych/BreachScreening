@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Each source package now ships its own NuGet README instead of reusing the repository root README.
+- HIBP range cache now stores compressible range responses as standard gzip bytes using built-in `GZipStream` (~47% smaller on recorded fixtures) and decompresses cached payloads on hits; tiny/incompressible and legacy raw entries remain supported.
+- Documented why the HIBP range cache stores prefix-range responses, including the k-anonymity and privacy/security reasons.
+- Renamed internal cache handler types to `CachingHibpPrefixRangeHandler` and `CachingHibpPrefixRangeHandlerOrderingFilter` to reflect prefix-range caching.
 
 ## [1.0.0-preview.3] - 2026-12-24
 

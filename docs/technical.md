@@ -486,7 +486,7 @@ Keep production connection strings and credentials out of committed `appsettings
 - `MaxEntries` limits only the local in-memory cache; Redis memory is governed by the host's Redis `maxmemory`/eviction policy and FusionCache entry lifetimes. Size Redis for the cached response bodies (roughly `69–105 KB` per entry with `Add-Padding: true`, or about `80 KB` for the recorded SHA-1 fixture).
 - FusionCache stores L2 entries under the handler's cache key, which already includes `Hibp:RangeCache:KeyPrefix` and the `Add-Padding` value. Use a unique Redis `InstanceName` and/or `KeyPrefix` when sharing a Redis instance with other caches or applications.
 - Without a backplane, updates and refreshes are not proactively propagated to other nodes' in-memory caches; add a FusionCache backplane (for example `ZiggyCreatures.FusionCache.Backplane.StackExchangeRedis`) if cross-node invalidation is required. A backplane does not provide distributed locking; concurrent misses on different nodes can still make separate HIBP requests.
-- All nodes sharing the distributed cache must be able to deserialize the same serialized `HibpRangeCacheEntry` shape. When changing the entry schema incompatibly during a rolling deployment, roll the `KeyPrefix` or Redis `InstanceName` to a new versioned value and let old keys expire.
+- All nodes sharing the distributed cache must be able to deserialize the same serialized `HibpRangeCacheEntry` shape. New code can read legacy raw entries, but older code cannot read gzip-compressed payloads; during a rolling deployment sharing L2, roll the `KeyPrefix` or Redis `InstanceName` to a new versioned value (or publish nodes atomically) and let old keys expire.
 - Startup validation covers `HibpRangeCacheOptions` only, not the distributed cache connection. Validate Redis connectivity with a health check or startup probe if needed.
 - If OpenTelemetry is subscribed, also add `FusionCacheDiagnostics.MeterNameDistributedLevel` (and `MeterNameBackplane` when using a backplane) to the `AddMeter` list to collect L2 and backplane metrics.
 
@@ -504,25 +504,38 @@ For typical signup/change-password traffic (thousands per day with strong passwo
 
 ### Cache memory estimate
 
-`MaxEntries` limits entry count, not bytes. The internal `MemoryCache` size limit adds ~5% headroom as described above. Each entry stores the raw HIBP response body (`byte[]`) plus `ETag`, `Last-Modified`, cache key, and FusionCache/MemoryCache metadata (roughly `0.5–1 KB` overhead per entry). Recorded HIBP range fixtures are roughly `82 KB` for padded SHA-1 (2,086 lines), `78 KB` for unpadded SHA-1, and `69 KB` for padded NTLM; real responses vary by prefix and padding, roughly `69–105 KB` in practice. Approximate body memory is therefore:
+`MaxEntries` limits entry count, not bytes. The internal `MemoryCache` size limit adds ~5% headroom as described above. Each entry stores compressed or raw response payload bytes (`byte[]`): compressible HIBP responses are stored as standard gzip bytes when smaller (using `GZipStream`), while tiny, incompressible, and legacy entries remain raw response bytes. Recorded fixtures compress from `~82 KB` to `~43.6 KB` (`53.3%` of raw), `~78 KB` to `~41.4 KB` (`53.3%`), and `~69 KB` to `~36.3 KB` (`52.9%`) for padded SHA-1, unpadded SHA-1, and padded NTLM respectively. Each entry also stores `ETag`, `Last-Modified`, cache key, and FusionCache/MemoryCache metadata (roughly `0.5–1 KB` overhead per entry). Approximate body memory is therefore:
 
 ```text
-approx memory ≈ ceil(MaxEntries / 0.95) × (response body bytes + ~0.5–1 KB metadata)
+approx memory ≈ ceil(MaxEntries / 0.95) × (gzip-compressed range bytes + ~0.5–1 KB metadata)
 ```
 
-| `MaxEntries` | Setting | Padded response (~80 KB/entry) |
+| `MaxEntries` | Setting | Gzip-compressed response (~43 KB/entry) |
 |---|---|---|
-| `1` | Min | ~160 KB |
-| `1024` | Default | ~84 MB |
-| `1,000,000` | Max | ~84 GB |
+| `1` | Min | ~88 KB |
+| `1024` | Default | ~45 MB |
+| `1,000,000` | Max | ~45 GB |
 
 Add roughly `0.5–1 MB` of metadata at the default `1024` entries (about `0.5–1 GB` at the `1,000,000` maximum). With `Add-Padding` enabled (the default), bodies are larger and more uniform; `1,000,000` entries is a validation ceiling, not a recommended production value. For memory-constrained hosts, keep `MaxEntries` low or use a byte-based cache sizing strategy instead of entry count.
 
-The cache package adds a caching `DelegatingHandler` to the named HIBP `HttpClient` (`HibpPasswordScreeningServiceCollectionExtensions.HttpClientName`). The handler caches successful range responses keyed by request URI and the `Add-Padding` header. `ETag` / `Last-Modified` are optional HTTP response headers and HIBP range responses commonly omit them, so the handler supports both modes. Cached entries are served directly from memory while fresh (`Duration`), whether or not they include conditional metadata (`ETag` / `Last-Modified`). Once an entry becomes stale, entries with `ETag` / `Last-Modified` values are conditionally revalidated (`If-None-Match` / `If-Modified-Since`); a `304 Not Modified` response becomes a synthetic `200 OK` using the cached body and re-saves the entry to restart the freshness and fail-safe windows. Stale entries without conditional metadata are refetched with an unconditional GET. The cache handler is ordered before the rate limiter and host resilience handlers so fresh cache hits skip them; registration order relative to `AddHibpPasswordScreening` does not matter.
+The cache package adds a caching `DelegatingHandler` to the named HIBP `HttpClient` (`HibpPasswordScreeningServiceCollectionExtensions.HttpClientName`). The handler caches successful range responses keyed by request URI and the `Add-Padding` header. Compressible HIBP range responses are stored as standard gzip bytes when smaller; tiny, incompressible, and legacy entries remain raw bytes. On a cache hit the handler decompresses the payload and returns the raw response text to the provider. `ETag` / `Last-Modified` are optional HTTP response headers and HIBP range responses commonly omit them, so the handler supports both modes. Cached entries are served directly from memory while fresh (`Duration`), whether or not they include conditional metadata (`ETag` / `Last-Modified`). Once an entry becomes stale, entries with `ETag` / `Last-Modified` values are conditionally revalidated (`If-None-Match` / `If-Modified-Since`); a `304 Not Modified` response becomes a synthetic `200 OK` using the cached body and re-saves the entry to restart the freshness and fail-safe windows. Stale entries without conditional metadata are refetched with an unconditional GET. The cache handler is ordered before the rate limiter and host resilience handlers so fresh cache hits skip them; registration order relative to `AddHibpPasswordScreening` does not matter.
 
 Entries are retained for up to `FailSafeMaxDuration` even after they become stale at `Duration`, so the handler can serve the last cached body when HIBP is unreachable (`HttpRequestException`). In that case the cached entry is left untouched and the next request still attempts to fetch or revalidate it. With no cached entry the exception propagates, and the provider reports `NotVerified` with reason `Unavailable`. Timeouts, caller cancellation, non-success HTTP responses, oversized bodies, and host resilience rejections (`TimeoutRejectedException`, `RateLimiterRejectedException`, `ExecutionRejectedException` such as an open circuit breaker) are not treated as stale-fallback cases; host resilience rejections flow through `ExceptionFailureReasonMapper` instead.
 
 Response bodies are buffered with a 1 MiB cap, enforced while reading (so oversized `Content-Length` headers are rejected immediately and compressed responses are capped after decompression). A response exceeding the cap is not cached, and the provider reports it as `NotVerified` with reason `Unavailable`.
+
+### Why cache prefix-range responses
+
+The cache is intentionally a **prefix-range response cache**:
+
+- The cache key is the range request URI containing the hash prefix (five characters by default) plus the `Add-Padding` header value.
+- The cached value is the public HIBP range response body, stored as standard gzip bytes when compression is smaller or as raw bytes for tiny, incompressible, and legacy entries; it preserves occurrence counts and HTTP validators.
+- One cached range serves every password whose hash shares that prefix, and preserves the full HIBP response data, including occurrence counts, padding, and HTTP validators when present.
+- The handler runs at the HTTP layer, where only the prefix range request and response are visible; it never sees the plaintext password or full password hash.
+
+This design preserves the k-anonymity privacy model. A compromised in-memory cache reveals only queried 5-character prefixes and public HIBP range data—not passwords or full password hashes. Prefixes are still request metadata and should not be logged or linked to users, but they expose only about 20 bits of the hash rather than a reusable password verifier.
+
+Memory can be reduced without changing the privacy model—for example, by compacting or compressing range bodies or tuning `MaxEntries`—but the library currently keeps the raw public range response per prefix.
 
 ### Cache metrics
 
@@ -546,7 +559,7 @@ builder.Services.AddOpenTelemetry()
   - `bypass` — non-GET or null-URI request, non-success response, or `304` without a cached entry or conditional metadata
 - `hibp_range_cache.bytes_saved` — counter, unit `By`, response body bytes served from the cache on `hit`, `revalidated`, or `stale` instead of downloaded
 
-Each completed request records exactly one `requests` outcome (`bytes_saved` only on `hit`, `revalidated`, and `stale`). Fresh entries are served without an outbound HTTP request regardless of conditional metadata; entries with conditional metadata send a conditional request once stale, where `revalidated` saves response body bandwidth rather than an outbound request. Use the `hit`/`revalidated` ratios to tune `Duration`, and compare `miss` with FusionCache's own `fusioncache.memory.evict` (meter `ZiggyCreatures.Caching.Fusion.Memory`, tag `fusioncache.cache.name`) to tune `MaxEntries`. FusionCache also emits its own metrics for cache storage efficiency. Subscribe to its meters explicitly in your OpenTelemetry `AddMeter` call, because `AddHibpRangeCache` does not add them for you:
+Each completed request records exactly one `requests` outcome (`bytes_saved` only on `hit`, `revalidated`, and `stale`). `bytes_saved` uses the decompressed original response body length rather than the smaller gzip-cached size. Fresh entries are served without an outbound HTTP request regardless of conditional metadata; entries with conditional metadata send a conditional request once stale, where `revalidated` saves response body bandwidth rather than an outbound request. Use the `hit`/`revalidated` ratios to tune `Duration`, and compare `miss` with FusionCache's own `fusioncache.memory.evict` (meter `ZiggyCreatures.Caching.Fusion.Memory`, tag `fusioncache.cache.name`) to tune `MaxEntries`. FusionCache also emits its own metrics for cache storage efficiency. Subscribe to its meters explicitly in your OpenTelemetry `AddMeter` call, because `AddHibpRangeCache` does not add them for you:
 
 - `FusionCacheDiagnostics.MeterName` (`ZiggyCreatures.Caching.Fusion`) — high-level operations: `fusioncache.cache.get_or_default`, `fusioncache.cache.hit`, `fusioncache.cache.miss`, `fusioncache.cache.set`
 - `FusionCacheDiagnostics.MeterNameMemoryLevel` (`ZiggyCreatures.Caching.Fusion.Memory`) — memory level: `fusioncache.memory.hit`, `fusioncache.memory.miss`, `fusioncache.memory.evict`

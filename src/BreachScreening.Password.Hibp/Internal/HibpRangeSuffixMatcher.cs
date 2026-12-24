@@ -10,7 +10,7 @@ internal sealed class HibpRangeSuffixMatcher
 
     // 1 MiB: real HIBP range responses are ~69-105 KB with padding (recorded fixtures:
     // ~82 KB SHA-1, ~69 KB NTLM), so this leaves ~10x headroom.
-    // Keep in sync with CachingHibpRangeHandler.MaxResponseBodyBytes (same limit, measured in bytes).
+    // Keep in sync with CachingHibpPrefixRangeHandler.MaxResponseBodyBytes (same limit, measured in bytes).
     // ResponseSizeLimitContractTests enforces equality.
     internal const int MaxResponseChars = 1024 * 1024;
 

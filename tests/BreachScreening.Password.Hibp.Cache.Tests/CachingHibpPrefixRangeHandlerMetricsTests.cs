@@ -9,7 +9,7 @@ using ZiggyCreatures.Caching.Fusion;
 namespace BreachScreening.Password.Hibp.Cache.Tests;
 
 [Collection("HibpRangeCacheMetrics")]
-public sealed class CachingHibpRangeHandlerMetricsTests
+public sealed class CachingHibpPrefixRangeHandlerMetricsTests
 {
     [Fact]
     public async Task SendAsync_RecordsMissThenRevalidatedWithBytesSaved()
@@ -214,7 +214,7 @@ public sealed class CachingHibpRangeHandlerMetricsTests
         await using ServiceProvider provider = CreateProvider();
         var inner = new StubHttpMessageHandler((_, _) =>
             new HttpResponseMessage(HttpStatusCode.OK));
-        var handler = new CachingHibpRangeHandler(
+        var handler = new CachingHibpPrefixRangeHandler(
             provider.GetRequiredService<IFusionCacheProvider>(),
             metrics: metrics)
         {
@@ -314,7 +314,7 @@ public sealed class CachingHibpRangeHandlerMetricsTests
         HttpMessageHandler inner,
         HibpRangeCacheMetrics metrics)
     {
-        var handler = new CachingHibpRangeHandler(
+        var handler = new CachingHibpPrefixRangeHandler(
             provider.GetRequiredService<IFusionCacheProvider>(),
             metrics: metrics)
         {

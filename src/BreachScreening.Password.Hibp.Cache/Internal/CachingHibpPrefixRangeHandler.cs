@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Net;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -5,7 +6,10 @@ using ZiggyCreatures.Caching.Fusion;
 
 namespace BreachScreening.Password.Hibp.Cache.Internal;
 
-internal sealed class CachingHibpRangeHandler : DelegatingHandler
+/// <summary>
+/// Caches HIBP prefix-range responses keyed by the range request URI (hash prefix) and Add-Padding value.
+/// </summary>
+internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
 {
     // 1 MiB: real HIBP range responses are ~69-105 KB with padding (recorded fixtures:
     // ~82 KB SHA-1, ~69 KB NTLM), so this leaves ~10x headroom.
@@ -16,13 +20,13 @@ internal sealed class CachingHibpRangeHandler : DelegatingHandler
     private readonly IFusionCache _cache;
     private readonly string _keyPrefix;
     private readonly HibpRangeCacheMetrics? _metrics;
-    private readonly ILogger<CachingHibpRangeHandler>? _logger;
+    private readonly ILogger<CachingHibpPrefixRangeHandler>? _logger;
 
-    public CachingHibpRangeHandler(
+    public CachingHibpPrefixRangeHandler(
         IFusionCacheProvider cacheProvider,
         IOptions<HibpRangeCacheOptions>? options = null,
         HibpRangeCacheMetrics? metrics = null,
-        ILogger<CachingHibpRangeHandler>? logger = null)
+        ILogger<CachingHibpPrefixRangeHandler>? logger = null)
     {
         ArgumentNullException.ThrowIfNull(cacheProvider);
         _cache = cacheProvider.GetCache(HibpRangeCacheOptions.CacheName);
@@ -69,10 +73,23 @@ internal sealed class CachingHibpRangeHandler : DelegatingHandler
 
             if (fresh is not null)
             {
-                _metrics?.Record(HibpRangeCacheOutcome.Hit, fresh.Body.Length);
+                long originalLength = HibpRangeCacheCompression.GetOriginalLength(fresh.Body);
+                _metrics?.Record(HibpRangeCacheOutcome.Hit, originalLength);
+                HttpContent content;
+                if (HibpRangeCacheCompression.IsCompressed(fresh.Body))
+                {
+                    var compressedStream = new MemoryStream(fresh.Body, writable: false);
+                    content = new StreamContent(
+                        new GZipStream(compressedStream, CompressionMode.Decompress));
+                }
+                else
+                {
+                    content = new ByteArrayContent(fresh.Body);
+                }
+
                 return new(HttpStatusCode.OK)
                 {
-                    Content = new ByteArrayContent(fresh.Body)
+                    Content = content
                 };
             }
         }
@@ -106,11 +123,23 @@ internal sealed class CachingHibpRangeHandler : DelegatingHandler
             _logger?.LogWarning(
                 ex,
                 "HIBP range request failed; serving the stale cached response.");
-            _metrics?.Record(HibpRangeCacheOutcome.Stale, cached.Body.Length);
+            long originalLength = HibpRangeCacheCompression.GetOriginalLength(cached.Body);
+            _metrics?.Record(HibpRangeCacheOutcome.Stale, originalLength);
+            HttpContent content;
+            if (HibpRangeCacheCompression.IsCompressed(cached.Body))
+            {
+                var compressedStream = new MemoryStream(cached.Body, writable: false);
+                content = new StreamContent(
+                    new GZipStream(compressedStream, CompressionMode.Decompress));
+            }
+            else
+            {
+                content = new ByteArrayContent(cached.Body);
+            }
 
             return new(HttpStatusCode.OK)
             {
-                Content = new ByteArrayContent(cached.Body)
+                Content = content
             };
         }
 
@@ -137,11 +166,23 @@ internal sealed class CachingHibpRangeHandler : DelegatingHandler
                 token: cancellationToken)
                 .ConfigureAwait(false);
 
-            _metrics?.Record(HibpRangeCacheOutcome.Revalidated, cached.Body.Length);
+            long originalLength = HibpRangeCacheCompression.GetOriginalLength(cached.Body);
+            _metrics?.Record(HibpRangeCacheOutcome.Revalidated, originalLength);
+            HttpContent content;
+            if (HibpRangeCacheCompression.IsCompressed(cached.Body))
+            {
+                var compressedStream = new MemoryStream(cached.Body, writable: false);
+                content = new StreamContent(
+                    new GZipStream(compressedStream, CompressionMode.Decompress));
+            }
+            else
+            {
+                content = new ByteArrayContent(cached.Body);
+            }
 
             return new(HttpStatusCode.OK)
             {
-                Content = new ByteArrayContent(cached.Body)
+                Content = content
             };
         }
 
@@ -189,11 +230,13 @@ internal sealed class CachingHibpRangeHandler : DelegatingHandler
                 body = buffer.ToArray();
             }
 
+            byte[] storedBody = HibpRangeCacheCompression.Compress(body);
+
             await _cache.SetAsync(
                 cacheKey,
                 new HibpRangeCacheEntry
                 {
-                    Body = body,
+                    Body = storedBody,
                     ETag = responseEtag,
                     LastModified = responseLastModified
                 },

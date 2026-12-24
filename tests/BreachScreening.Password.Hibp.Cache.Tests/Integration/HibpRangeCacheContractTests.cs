@@ -4,6 +4,7 @@ using System.Text;
 using BreachScreening.Password;
 using BreachScreening.Password.Hibp;
 using BreachScreening.Password.Hibp.Cache;
+using BreachScreening.Password.Hibp.Cache.Internal;
 using Microsoft.Extensions.DependencyInjection;
 using ZiggyCreatures.Caching.Fusion;
 
@@ -53,7 +54,9 @@ public sealed class HibpRangeCacheContractTests
             $"{HibpRangeCacheOptions.DefaultKeyPrefix}https://api.pwnedpasswords.com/range/{Sha1Prefix}|true",
             defaultValue: null);
         Assert.NotNull(entry);
-        Assert.Equal(fixture, entry.Body);
+        Assert.True(HibpRangeCacheCompression.IsCompressed(entry.Body));
+        Assert.True(entry.Body.Length < fixture.Length);
+        Assert.Equal(fixture, HibpRangeCacheCompression.Decompress(entry.Body));
         Assert.Equal("\"fixture-etag\"", entry.ETag);
     }
 
@@ -82,7 +85,9 @@ public sealed class HibpRangeCacheContractTests
             $"{HibpRangeCacheOptions.DefaultKeyPrefix}https://api.pwnedpasswords.com/range/{Sha1Prefix}|true",
             defaultValue: null);
         Assert.NotNull(entry);
-        Assert.Equal(fixture, entry.Body);
+        Assert.True(HibpRangeCacheCompression.IsCompressed(entry.Body));
+        Assert.True(entry.Body.Length < fixture.Length);
+        Assert.Equal(fixture, HibpRangeCacheCompression.Decompress(entry.Body));
         Assert.Null(entry.ETag);
         Assert.Null(entry.LastModified);
     }

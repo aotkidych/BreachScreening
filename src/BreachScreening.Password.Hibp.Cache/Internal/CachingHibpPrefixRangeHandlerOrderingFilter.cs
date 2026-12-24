@@ -3,7 +3,7 @@ using Microsoft.Extensions.Http;
 
 namespace BreachScreening.Password.Hibp.Cache.Internal;
 
-internal sealed class CachingHibpRangeHandlerOrderingFilter : IHttpMessageHandlerBuilderFilter
+internal sealed class CachingHibpPrefixRangeHandlerOrderingFilter : IHttpMessageHandlerBuilderFilter
 {
     public Action<HttpMessageHandlerBuilder> Configure(Action<HttpMessageHandlerBuilder> next)
     {
@@ -25,7 +25,7 @@ internal sealed class CachingHibpRangeHandlerOrderingFilter : IHttpMessageHandle
             // handlers so fresh cache hits skip both and no outbound lease is consumed.
             for (int i = 0; i < builder.AdditionalHandlers.Count; i++)
             {
-                if (builder.AdditionalHandlers[i] is CachingHibpRangeHandler handler)
+                if (builder.AdditionalHandlers[i] is CachingHibpPrefixRangeHandler handler)
                 {
                     if (i != 0)
                     {

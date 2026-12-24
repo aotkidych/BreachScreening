@@ -57,18 +57,18 @@ public static class HibpRangeCacheServiceCollectionExtensions
 
         services.TryAddSingleton<HibpRangeCacheMetrics>();
         services.TryAddTransient(static provider =>
-            new CachingHibpRangeHandler(
+            new CachingHibpPrefixRangeHandler(
                 provider.GetRequiredService<IFusionCacheProvider>(),
                 provider.GetService<IOptions<HibpRangeCacheOptions>>(),
                 provider.GetService<HibpRangeCacheMetrics>(),
-                provider.GetService<ILogger<CachingHibpRangeHandler>>()));
+                provider.GetService<ILogger<CachingHibpPrefixRangeHandler>>()));
         services.TryAddEnumerable(
             ServiceDescriptor.Singleton<
                 IHttpMessageHandlerBuilderFilter,
-                CachingHibpRangeHandlerOrderingFilter>());
+                CachingHibpPrefixRangeHandlerOrderingFilter>());
         services
             .AddHttpClient(HibpPasswordScreeningServiceCollectionExtensions.HttpClientName)
-            .AddHttpMessageHandler<CachingHibpRangeHandler>();
+            .AddHttpMessageHandler<CachingHibpPrefixRangeHandler>();
 
         return services.AddFusionCache(HibpRangeCacheOptions.CacheName)
             .WithMemoryCache(

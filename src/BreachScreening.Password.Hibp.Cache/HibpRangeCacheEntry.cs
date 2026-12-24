@@ -7,7 +7,9 @@ namespace BreachScreening.Password.Hibp.Cache;
 public sealed class HibpRangeCacheEntry
 {
     /// <summary>
-    /// Raw response body bytes as returned by HIBP.
+    /// Stored HIBP prefix-range payload. Compressible responses are stored as standard gzip bytes
+    /// (detected by the gzip signature); tiny, incompressible, and legacy entries remain raw response
+    /// bytes. Treat this value as opaque.
     /// </summary>
     public required byte[] Body { get; init; }
 

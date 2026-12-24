@@ -16,7 +16,7 @@ public sealed class ResponseSizeLimitContractTests
             "BreachScreening.Password.Hibp.Internal.HibpRangeSuffixMatcher");
         Type cacheHandlerType = GetType(
             typeof(HibpRangeCacheDiagnostics).Assembly,
-            "BreachScreening.Password.Hibp.Cache.Internal.CachingHibpRangeHandler");
+            "BreachScreening.Password.Hibp.Cache.Internal.CachingHibpPrefixRangeHandler");
 
         int providerMaxResponseChars = ReadConstantInt(matcherType, "MaxResponseChars");
         int cacheMaxResponseBodyBytes = ReadConstantInt(cacheHandlerType, "MaxResponseBodyBytes");

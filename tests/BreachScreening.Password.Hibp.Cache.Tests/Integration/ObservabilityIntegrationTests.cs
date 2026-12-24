@@ -20,12 +20,12 @@ public sealed class ObservabilityIntegrationTests
     [Fact]
     public async Task ScreenAsync_ServingStaleResponse_LogsWarningWithoutPasswordOrHash()
     {
-        var logger = new RecordingLogger<CachingHibpRangeHandler>();
+        var logger = new RecordingLogger<CachingHibpPrefixRangeHandler>();
         var handler = new StubHttpMessageHandler((index, _) => index == 0
             ? OkWithConditionalMetadata($"{Sha1Suffix}:3", "\"etag-v1\"")
             : throw new HttpRequestException("HIBP unavailable"));
         var services = new ServiceCollection();
-        services.AddSingleton<ILogger<CachingHibpRangeHandler>>(logger);
+        services.AddSingleton<ILogger<CachingHibpPrefixRangeHandler>>(logger);
         services
             .AddHibpPasswordScreening(options =>
             {

@@ -123,7 +123,7 @@ public sealed class HibpRangeCacheIntegrationTests
         Assert.NotNull(entry);
         Assert.Null(entry.ETag);
         Assert.Null(entry.LastModified);
-        Assert.Equal(Encoding.UTF8.GetBytes($"{Sha1Suffix}:0"), entry.Body);
+        Assert.Equal(Encoding.UTF8.GetBytes($"{Sha1Suffix}:0"), HibpRangeCacheCompression.Decompress(entry.Body));
     }
 
     [Fact]
@@ -150,7 +150,7 @@ public sealed class HibpRangeCacheIntegrationTests
             defaultValue: null);
 
         Assert.NotNull(entry);
-        Assert.Equal(Encoding.UTF8.GetBytes($"{Sha1Suffix}:3"), entry.Body);
+        Assert.Equal(Encoding.UTF8.GetBytes($"{Sha1Suffix}:3"), HibpRangeCacheCompression.Decompress(entry.Body));
         Assert.Equal("\"etag-v1\"", entry.ETag);
         Assert.Null(unprefixed);
     }
@@ -253,7 +253,7 @@ public sealed class HibpRangeCacheIntegrationTests
     {
         var handler = new StubHttpMessageHandler((_, _) =>
             OkWithConditionalMetadata(
-                new string('A', CachingHibpRangeHandler.MaxResponseBodyBytes + 1),
+                new string('A', CachingHibpPrefixRangeHandler.MaxResponseBodyBytes + 1),
                 "\"etag-v1\""));
 
         await using ServiceProvider provider = CreateProvider(handler);

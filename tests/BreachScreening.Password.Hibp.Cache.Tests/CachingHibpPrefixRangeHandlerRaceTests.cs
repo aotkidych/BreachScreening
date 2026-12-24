@@ -7,7 +7,7 @@ using ZiggyCreatures.Caching.Fusion;
 
 namespace BreachScreening.Password.Hibp.Cache.Tests;
 
-public sealed class CachingHibpRangeHandlerRaceTests
+public sealed class CachingHibpPrefixRangeHandlerRaceTests
 {
     [Fact]
     public async Task SendAsync_UsesFreshEntry_WhenSecondReadReturnsNewerEntryWithoutConditionalMetadata()
@@ -18,7 +18,7 @@ public sealed class CachingHibpRangeHandlerRaceTests
         fake.SecondEntry = Entry("Beta:22");
         var inner = new StubHttpMessageHandler(
             (_, _) => throw new InvalidOperationException("Inner handler should not be called."));
-        var handler = new CachingHibpRangeHandler(new FakeFusionCacheProvider(proxy))
+        var handler = new CachingHibpPrefixRangeHandler(new FakeFusionCacheProvider(proxy))
         {
             InnerHandler = inner
         };
@@ -44,7 +44,7 @@ public sealed class CachingHibpRangeHandlerRaceTests
         };
         var inner = new StubHttpMessageHandler(
             (_, _) => throw new InvalidOperationException("Inner handler should not be called."));
-        var handler = new CachingHibpRangeHandler(new FakeFusionCacheProvider(proxy))
+        var handler = new CachingHibpPrefixRangeHandler(new FakeFusionCacheProvider(proxy))
         {
             InnerHandler = inner
         };
