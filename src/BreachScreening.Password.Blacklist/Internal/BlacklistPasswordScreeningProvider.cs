@@ -9,7 +9,7 @@ internal sealed class BlacklistPasswordScreeningProvider : IPasswordScreeningPro
     private static readonly PasswordScreeningResult BlacklistedResult =
         PasswordScreeningResult.Breached(BlacklistOccurrences);
 
-    private readonly HashSet<string> _hashes;
+    private readonly HashSet<UInt128> _hashes;
 
     public int Order => PasswordScreeningProviderOrders.First;
 
@@ -45,7 +45,7 @@ internal sealed class BlacklistPasswordScreeningProvider : IPasswordScreeningPro
         cancellationToken.ThrowIfCancellationRequested();
 
         PasswordScreeningResult result = _hashes.Contains(
-                BlacklistPasswordHashBuilder.ComputeHashHex(context.Password))
+                BlacklistPasswordHashBuilder.ComputeHash(context.Password))
             ? BlacklistedResult
             : PasswordScreeningResult.NoDecision;
         return Task.FromResult(result);

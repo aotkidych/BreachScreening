@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using BreachScreening.Password.Blacklist.Internal;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -59,16 +60,18 @@ public sealed class BlacklistPasswordScreeningTests
     [Fact]
     public void EmbeddedCommonPasswordHashes_HasExpectedShape()
     {
-        string[] hashes = EmbeddedCommonPasswordHashes.HmacSha256Hex;
+        byte[] bytes = Convert.FromBase64String(EmbeddedCommonPasswordHashes.HashesBase64);
+        Assert.Equal(1000 * 16, bytes.Length);
 
-        Assert.Equal(1000, hashes.Length);
-        Assert.Equal(1000, hashes.Distinct(StringComparer.Ordinal).Count());
-        Assert.All(hashes, hash =>
+        var hashes = new UInt128[1000];
+        for (int index = 0; index < hashes.Length; index++)
         {
-            Assert.Equal(64, hash.Length);
-            Assert.All(hash, character => Assert.True(Uri.IsHexDigit(character)));
-        });
-        Assert.Equal(hashes.OrderBy(static hash => hash, StringComparer.Ordinal), hashes);
+            hashes[index] = BinaryPrimitives.ReadUInt128BigEndian(
+                bytes.AsSpan(index * 16, 16));
+        }
+
+        Assert.Equal(1000, hashes.Distinct().Count());
+        Assert.Equal(hashes.Order(), hashes);
     }
 
     [Fact]

@@ -8,7 +8,7 @@ public sealed class BlacklistPasswordScreeningOptions
     /// <summary>
     /// Maximum number of additional passwords accepted in <see cref="AdditionalPasswords"/>.
     /// </summary>
-    public const int MaxAdditionalPasswords = 100_000;
+    public const int MaxAdditionalPasswords = 1_000_000;
 
     /// <summary>
     /// Additional plaintext passwords to block in addition to the embedded common-password list.

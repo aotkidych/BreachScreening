@@ -2,7 +2,7 @@
 
 Local common-password blacklist pre-check provider for `BreachScreening.Password`.
 
-The package embeds 1,000 HMAC-SHA256 common-password hashes as generated C# data (no plaintext). A match returns `Breached(1)` without calling later providers; a miss returns `NoDecision` so the composite continues.
+The package embeds 1,000 truncated SHA-256 (128-bit) common-password hashes as generated C# data (no plaintext). A match returns `Breached(1)` without calling later providers; a miss returns `NoDecision` so the composite continues.
 
 ## Install
 
@@ -51,11 +51,21 @@ builder.Services.AddHibpPasswordScreening(options =>
 - Blacklist miss: returns `NoDecision`; the next registered provider (here HIBP) runs.
 - Other providers keep their relative registration order; only the blacklist provider uses `PasswordScreeningProviderOrders.First` to run first.
 
-`BlacklistPasswordScreeningOptions.AdditionalPasswords` adds extra plaintext passwords to block alongside the embedded 1,000-entry list. Provide plaintext text passwords—for example, entries from open-source common-password wordlists; do not pre-hash them or pass HIBP-style `hash:count` lines, because the provider validates and HMAC-SHA256 hashes them locally. Options are validated at startup and when the provider is resolved; each entry must be non-null and at most `PasswordScreeningContext.MaxPasswordLength` characters, and up to `BlacklistPasswordScreeningOptions.MaxAdditionalPasswords` (`100,000`) entries are allowed. Only hashes are retained by the provider, though the configured options object holds the supplied plaintext strings. Empty entries are ignored. Call `AddBlacklistPasswordScreening()` when no additional passwords are needed.
+`BlacklistPasswordScreeningOptions.AdditionalPasswords` adds extra plaintext passwords to block alongside the embedded 1,000-entry list. Provide plaintext text passwords—for example, entries from open-source common-password wordlists; do not pre-hash them or pass HIBP-style `hash:count` lines, because the provider validates and hashes them locally with truncated SHA-256 (128-bit). Options are validated at startup and when the provider is resolved; each entry must be non-null and at most `PasswordScreeningContext.MaxPasswordLength` characters, and up to `BlacklistPasswordScreeningOptions.MaxAdditionalPasswords` (`1,000,000`) entries are allowed. Only hashes are retained by the provider, though the configured options object holds the supplied plaintext strings. Empty entries are ignored. Call `AddBlacklistPasswordScreening()` when no additional passwords are needed.
+
+Approximate lookup-set memory for `HashSet<UInt128>` (excluding plaintext strings held by the caller/options):
+
+| Additional passwords | Hash set memory |
+|---:|---:|
+| 10,000 | ~0.33 MiB |
+| 100,000 | ~3.4 MiB |
+| 1,000,000 | ~30–40 MiB |
+
+Large lists are hashed once when the provider resolves its options, adding one-time startup work.
 
 ## Embedded list
 
-Generated from the first 1,000 entries of SecLists `Pwdb_top-1000.txt` and HMAC-SHA256 hashed with the package's public default domain key. See `THIRD-PARTY-NOTICES.md` for source and license details.
+Generated from the first 1,000 entries of SecLists `Pwdb_top-1000.txt`, SHA-256 hashed, truncated to 128 bits, sorted, and stored as one base64-encoded payload decoded once into a `HashSet<UInt128>`. See `THIRD-PARTY-NOTICES.md` for source and license details.
 
 ## More documentation
 

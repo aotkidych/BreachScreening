@@ -1,3 +1,5 @@
+using System.Buffers.Binary;
+using System.Globalization;
 using BreachScreening.Password.Blacklist.Internal;
 
 namespace BreachScreening.Password.Blacklist.Tests;
@@ -7,41 +9,46 @@ public sealed class BlacklistPasswordHashBuilderTests
     private const string CustomPassword = "Custom-Blacklist-Password-2026!";
 
     [Theory]
-    [InlineData("password", "ED9B583DE18C089B0DB8522033C7B658A867F74CD48CFAC2CFA9A696F5A13252")]
-    [InlineData("pässwörd", "F9D9F300A15F2DBF893F82748F6B29104C433A9384EA4EBDE172425A568D0CA8")]
-    public void ComputeHashHex_MatchesExpectedUtf8HmacSha256(string password, string expected)
+    [InlineData("password", "5E884898DA28047151D0E56F8DC62927")]
+    [InlineData("pässwörd", "46970BEF70ACED8123F0D5D094717E2A")]
+    public void ComputeHash_MatchesExpectedTruncatedSha256(string password, string expected)
     {
-        Assert.Equal(expected, BlacklistPasswordHashBuilder.ComputeHashHex(password));
+        UInt128 expectedHash = UInt128.Parse(
+            expected,
+            NumberStyles.HexNumber,
+            CultureInfo.InvariantCulture);
+
+        Assert.Equal(expectedHash, BlacklistPasswordHashBuilder.ComputeHash(password));
     }
 
     [Fact]
     public void Create_ReturnsEmbeddedHashes_WhenPasswordsAreEmpty()
     {
-        HashSet<string> hashes = BlacklistPasswordHashBuilder.Create([]);
+        HashSet<UInt128> hashes = BlacklistPasswordHashBuilder.Create([]);
 
         Assert.Equal(1000, hashes.Count);
-        Assert.Contains(BlacklistPasswordHashBuilder.ComputeHashHex("password"), hashes);
+        Assert.Contains(BlacklistPasswordHashBuilder.ComputeHash("password"), hashes);
     }
 
     [Fact]
     public void Create_IncludesAdditionalPasswordsAndIgnoresEmptyEntries()
     {
-        HashSet<string> hashes = BlacklistPasswordHashBuilder.Create([CustomPassword, ""]);
+        HashSet<UInt128> hashes = BlacklistPasswordHashBuilder.Create([CustomPassword, ""]);
 
         Assert.Equal(1001, hashes.Count);
-        Assert.Contains(BlacklistPasswordHashBuilder.ComputeHashHex(CustomPassword), hashes);
-        Assert.Contains(BlacklistPasswordHashBuilder.ComputeHashHex("password"), hashes);
-        Assert.DoesNotContain(BlacklistPasswordHashBuilder.ComputeHashHex(""), hashes);
+        Assert.Contains(BlacklistPasswordHashBuilder.ComputeHash(CustomPassword), hashes);
+        Assert.Contains(BlacklistPasswordHashBuilder.ComputeHash("password"), hashes);
+        Assert.DoesNotContain(BlacklistPasswordHashBuilder.ComputeHash(""), hashes);
     }
 
     [Fact]
     public void Create_DoesNotMutateEmbeddedHashes()
     {
-        HashSet<string> withAdditional = BlacklistPasswordHashBuilder.Create([CustomPassword]);
-        HashSet<string> embedded = BlacklistPasswordHashBuilder.Create([]);
+        HashSet<UInt128> withAdditional = BlacklistPasswordHashBuilder.Create([CustomPassword]);
+        HashSet<UInt128> embedded = BlacklistPasswordHashBuilder.Create([]);
 
         Assert.Equal(1001, withAdditional.Count);
         Assert.Equal(1000, embedded.Count);
-        Assert.DoesNotContain(BlacklistPasswordHashBuilder.ComputeHashHex(CustomPassword), embedded);
+        Assert.DoesNotContain(BlacklistPasswordHashBuilder.ComputeHash(CustomPassword), embedded);
     }
 }

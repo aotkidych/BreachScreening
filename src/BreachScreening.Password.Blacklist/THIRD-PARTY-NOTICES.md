@@ -5,7 +5,7 @@ The embedded hashed common-password list in `Internal/EmbeddedCommonPasswordHash
 - Source: <https://github.com/danielmiessler/SecLists/blob/master/Passwords/Common-Credentials/Pwdb_top-1000.txt>
 - Project: SecLists (<https://github.com/danielmiessler/SecLists>)
 - Retrieved: 2026-12-25
-- Transformation: each password is UTF-8 encoded, HMAC-SHA256 hashed with the package's public default domain key, sorted, and deduplicated; plaintext passwords are not included in this package.
+- Transformation: each password is UTF-8 encoded, hashed with SHA-256, truncated to the first 16 bytes (128 bits), sorted, and deduplicated; plaintext passwords are not included in this package.
 
 SecLists is distributed under the MIT License:
 
