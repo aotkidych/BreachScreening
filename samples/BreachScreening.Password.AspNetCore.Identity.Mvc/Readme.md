@@ -47,18 +47,22 @@ The sample also enables optional HIBP range caching via `BreachScreening.Passwor
   "RangeCache": {
     "KeyPrefix": "BreachScreening.Password.Hibp:range:",
     "MaxEntries": 1024,
-    "Duration": "2.00:00:00"
+    "Duration": "2.00:00:00",
+    "CompressionEnabled": true,
+    "CompressionLevel": "Optimal"
   }
 }
 ```
+
+New cached responses are gzip-compressed when smaller by default; set `CompressionEnabled` to `false` (or `CompressionLevel` to `NoCompression`) to store new bodies raw. Existing compressed entries remain readable after changing these options and keep their encoding until replaced or expired.
 
 The cache package emits its `hibp_range_cache.*` counters on the `BreachScreening.Password.Hibp.Cache` meter, which `Program.cs` subscribes to via `HibpRangeCacheDiagnostics.MeterName`. The sample also binds FusionCache-level options from the `FusionCache` section through the returned `IFusionCacheBuilder` (`WithOptions`); in this example `FusionCache:CacheKeyPrefix` sets a cache-level key prefix.
 
 The library creates a dedicated `MemoryCache` and named FusionCache for HIBP ranges, isolated from the host's `IMemoryCache` and default `IFusionCache`. `MaxEntries` targets the retained entry count (default `1024`); the dedicated cache's internal `SizeLimit` is `ceil(MaxEntries / 0.95)` (`1078` by default) to offset `MemoryCache`'s default 5% compaction watermark (`1025` low watermark), with `Size = 1` per cached range. When full, `MemoryCache` rejects the overflowing write and compacts existing entries using its compaction rules; a later request for an evicted range simply misses the cache, performs an unconditional HIBP GET, and repopulates the entry. There is no error, but heavy churn over more than ~1024 distinct prefixes reduces cache effectiveness and increases full range downloads.
 
-The sample binds `Hibp:RangeCache` to `HibpRangeCacheOptions` via `AddHibpRangeCache`; the library registers validation on startup: `KeyPrefix` must be non-empty, `MaxEntries` must be between `1` and `1,000,000`, and `Duration` must be positive and no longer than `365` days. Invalid configuration fails application startup with an `OptionsValidationException`.
+The sample binds `Hibp:RangeCache` to `HibpRangeCacheOptions` via `AddHibpRangeCache`; the library registers validation on startup: `KeyPrefix` must be non-empty, `MaxEntries` must be between `1` and `1,000,000`, `Duration` must be positive and no longer than `365` days, `FailSafeMaxDuration` must be at least `Duration` and no longer than `365` days, and `CompressionLevel` must be a defined `CompressionLevel` value. Invalid configuration fails application startup with an `OptionsValidationException`.
 
-Memory use is entry-count-based, not byte-bounded: each entry stores the response body plus ETag/Last-Modified metadata. With `Add-Padding` enabled (the default), HIBP range bodies are larger, so actual memory is roughly the internal `SizeLimit` (`~1078` by default) × padded response size. For a strict byte limit, the cache entry sizing/eviction strategy would need to be based on body bytes instead.
+Memory use is entry-count-based, not byte-bounded: each entry stores the response body plus ETag/Last-Modified metadata. With default compression settings, compressible range bodies are stored as gzip bytes (~47% smaller on recorded fixtures); tiny, incompressible, legacy, and compression-disabled entries remain raw. With `Add-Padding` enabled (the default), HIBP range bodies are larger, so actual memory is roughly the internal `SizeLimit` (`~1078` by default) × stored response size. For a strict byte limit, the cache entry sizing/eviction strategy would need to be based on body bytes instead.
 
 ## OpenTelemetry
 

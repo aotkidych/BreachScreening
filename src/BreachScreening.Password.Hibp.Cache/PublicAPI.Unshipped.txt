@@ -1,1 +1,5 @@
 #nullable enable
+BreachScreening.Password.Hibp.Cache.HibpRangeCacheOptions.CompressionEnabled.get -> bool
+BreachScreening.Password.Hibp.Cache.HibpRangeCacheOptions.CompressionEnabled.set -> void
+BreachScreening.Password.Hibp.Cache.HibpRangeCacheOptions.CompressionLevel.get -> System.IO.Compression.CompressionLevel
+BreachScreening.Password.Hibp.Cache.HibpRangeCacheOptions.CompressionLevel.set -> void

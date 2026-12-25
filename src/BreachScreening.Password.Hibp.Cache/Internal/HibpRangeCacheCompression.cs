@@ -12,15 +12,19 @@ internal static class HibpRangeCacheCompression
     private const byte GZipMagic1 = 0x8B;
     private const int GZipTrailerLength = 8;
 
-    internal static byte[] Compress(byte[] rawBody)
+    internal static byte[] Compress(
+        byte[] rawBody,
+        HibpRangeCacheCompressionSettings settings)
     {
-        if (rawBody.Length == 0)
+        if (rawBody.Length == 0
+            || !settings.Enabled
+            || settings.Level == CompressionLevel.NoCompression)
         {
             return rawBody;
         }
 
         using var output = new MemoryStream();
-        using (var gzip = new GZipStream(output, CompressionLevel.Optimal, leaveOpen: true))
+        using (var gzip = new GZipStream(output, settings.Level, leaveOpen: true))
         {
             gzip.Write(rawBody, 0, rawBody.Length);
         }

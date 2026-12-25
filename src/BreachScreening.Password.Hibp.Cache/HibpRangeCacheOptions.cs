@@ -1,3 +1,5 @@
+using System.IO.Compression;
+
 namespace BreachScreening.Password.Hibp.Cache;
 
 /// <summary>
@@ -52,4 +54,17 @@ public sealed class HibpRangeCacheOptions
     /// Defaults to 7 days. Must be greater than or equal to <see cref="Duration"/>.
     /// </summary>
     public TimeSpan FailSafeMaxDuration { get; set; } = TimeSpan.FromDays(7);
+
+    /// <summary>
+    /// Whether new cached range responses may be gzip-compressed when smaller.
+    /// Defaults to <see langword="true"/>. Existing compressed entries are always decoded.
+    /// </summary>
+    public bool CompressionEnabled { get; set; } = true;
+
+    /// <summary>
+    /// GZip compression level used for new cached range responses. Defaults to
+    /// <see cref="CompressionLevel.Optimal"/>. <see cref="CompressionLevel.NoCompression"/>
+    /// disables compression for new writes.
+    /// </summary>
+    public CompressionLevel CompressionLevel { get; set; } = CompressionLevel.Optimal;
 }

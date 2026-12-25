@@ -1,4 +1,5 @@
 using BreachScreening.Password.Hibp.Cache;
+using System.IO.Compression;
 using BreachScreening.Password.Hibp.Cache.Internal;
 using Microsoft.Extensions.Options;
 
@@ -187,5 +188,37 @@ public sealed class HibpRangeCacheOptionsValidatorTests
         Assert.Contains(
             "FailSafeMaxDuration must be greater than or equal to Duration and no longer than 365 days.",
             message);
+    }
+
+    [Theory]
+    [InlineData(CompressionLevel.Optimal)]
+    [InlineData(CompressionLevel.Fastest)]
+    [InlineData(CompressionLevel.NoCompression)]
+    [InlineData(CompressionLevel.SmallestSize)]
+    public void Validate_ReturnsSuccess_ForDefinedCompressionLevels(CompressionLevel level)
+    {
+        var validator = new HibpRangeCacheOptionsValidator();
+        var settings = new HibpRangeCacheOptions { CompressionLevel = level };
+
+        ValidateOptionsResult result = validator.Validate(null, settings);
+
+        Assert.True(result.Succeeded);
+    }
+
+    [Fact]
+    public void Validate_ReturnsFailed_WhenCompressionLevelIsUndefined()
+    {
+        var validator = new HibpRangeCacheOptionsValidator();
+        var settings = new HibpRangeCacheOptions
+        {
+            CompressionLevel = (CompressionLevel)99
+        };
+
+        ValidateOptionsResult result = validator.Validate(null, settings);
+
+        Assert.True(result.Failed);
+        Assert.Contains(
+            "CompressionLevel must be a defined CompressionLevel value.",
+            result.FailureMessage);
     }
 }

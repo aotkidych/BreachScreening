@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using Microsoft.Extensions.Options;
 
 namespace BreachScreening.Password.Hibp.Cache.Internal;
@@ -36,6 +37,11 @@ internal sealed class HibpRangeCacheOptionsValidator : IValidateOptions<HibpRang
         {
             failures.Add(
                 "FailSafeMaxDuration must be greater than or equal to Duration and no longer than 365 days.");
+        }
+
+        if (!Enum.IsDefined(typeof(CompressionLevel), options.CompressionLevel))
+        {
+            failures.Add("CompressionLevel must be a defined CompressionLevel value.");
         }
 
         return failures.Count == 0

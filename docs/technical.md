@@ -386,12 +386,14 @@ By default this binds the `Hibp:RangeCache` section:
     "KeyPrefix": "BreachScreening.Password.Hibp:range:",
     "MaxEntries": 1024,
     "Duration": "3.00:00:00",
-    "FailSafeMaxDuration": "7.00:00:00"
+    "FailSafeMaxDuration": "7.00:00:00",
+    "CompressionEnabled": true,
+    "CompressionLevel": "Optimal"
   }
 }
 ```
 
-`HibpRangeCacheOptions` defaults to `SectionName = "Hibp:RangeCache"`, `CacheName = "BreachScreening.Password.Hibp.RangeCache"`, `KeyPrefix = "BreachScreening.Password.Hibp:range:"`, `MaxEntries = 1024`, `Duration = 72h`, and `FailSafeMaxDuration = 7d`. `AddHibpRangeCache` returns `IFusionCacheBuilder`, so additional FusionCache configuration can be chained with any `IFusionCacheBuilder` extension. `SectionName` and `CacheName` are constants; the configurable options, defaults, and validation limits are:
+`HibpRangeCacheOptions` defaults to `SectionName = "Hibp:RangeCache"`, `CacheName = "BreachScreening.Password.Hibp.RangeCache"`, `KeyPrefix = "BreachScreening.Password.Hibp:range:"`, `MaxEntries = 1024`, `Duration = 72h`, `FailSafeMaxDuration = 7d`, `CompressionEnabled = true`, and `CompressionLevel = CompressionLevel.Optimal`. `AddHibpRangeCache` returns `IFusionCacheBuilder`, so additional FusionCache configuration can be chained with any `IFusionCacheBuilder` extension. `SectionName` and `CacheName` are constants; the configurable options, defaults, and validation limits are:
 
 ### Extending FusionCache configuration
 
@@ -429,8 +431,12 @@ Keep `DefaultEntryOptions` values such as `Duration`, `FailSafeMaxDuration`, `Ma
 | `MaxEntries` | `1024` | `1` | `1,000,000` |
 | `Duration` | `72` hours | `> 0` (positive) | `365` days |
 | `FailSafeMaxDuration` | `7` days | `>= Duration` | `365` days |
+| `CompressionEnabled` | `true` | Boolean | — |
+| `CompressionLevel` | `Optimal` | Defined `CompressionLevel` value | — |
 
 Invalid option values fail startup with `OptionsValidationException`.
+
+`CompressionEnabled` and `CompressionLevel` apply only to new cache writes. Reads always detect gzip magic and decompress, so existing compressed entries remain readable after compression is disabled or the level is changed; raw, gzip-compressed, and mixed-level entries can coexist. `CompressionLevel.NoCompression` disables compression for new writes, and a response that does not shrink is stored raw. Changing or disabling compression does not rewrite existing entries: they keep their current encoding until replaced by a fresh `200`, evicted, or expired (`304 Not Modified` re-saves the existing entry unchanged). Changing levels only affects size and CPU of new writes; `Fastest` stores larger bodies, and `SmallestSize` is not guaranteed smaller than `Optimal` for every payload.
 
 The library uses a dedicated `MemoryCache` instance and a dedicated named FusionCache (`HibpRangeCacheOptions.CacheName`); it does not modify the host's `IMemoryCache`/`MemoryCacheOptions` or default `IFusionCache`. With `Size = 1` per cached range entry, `MaxEntries` is the target retained entry capacity. The dedicated `MemoryCache` uses `SizeLimit = ceil(MaxEntries / 0.95)` (~5% headroom) so its default 5% compaction low watermark stays at or above `MaxEntries` (default `1024` → size limit `1078`, low watermark `1025`). When the cache is at `SizeLimit`, `MemoryCache` rejects the overflowing write and triggers background compaction; later writes fit again. A later request for an evicted range misses the cache, performs an unconditional HIBP GET, and repopulates the entry. If traffic spans more than the configured entry limit, cache churn reduces hit effectiveness and increases full range downloads.
 
@@ -475,13 +481,15 @@ Example configuration:
       "KeyPrefix": "BreachScreening.Password.Hibp:range:",
       "MaxEntries": 1024,
       "Duration": "3.00:00:00",
-      "FailSafeMaxDuration": "7.00:00:00"
+      "FailSafeMaxDuration": "7.00:00:00",
+      "CompressionEnabled": true,
+      "CompressionLevel": "Optimal"
     }
   }
 }
 ```
 
-No `Hibp:RangeCache` compression option is required: before storing an entry, the cache handler gzip-compresses compressible `HibpRangeCacheEntry.Body` bytes when that makes them smaller (standard gzip bytes; tiny, incompressible, and legacy entries remain raw). Those already-compressed bytes are then serialized to L2. This means:
+Compression happens in the cache handler before serialization to L2 and is controlled by `Hibp:RangeCache:CompressionEnabled` and `Hibp:RangeCache:CompressionLevel` (defaults `true` and `Optimal`). When enabled, compressible `HibpRangeCacheEntry.Body` bytes are gzip-compressed when that makes them smaller (standard gzip bytes; tiny, incompressible, and legacy entries remain raw). Decoding always detects gzip magic regardless of current options, so disabling compression or changing levels remains read-compatible with existing compressed and raw entries. Those stored bytes are then serialized to L2. This means:
 
 - Recorded padded SHA-1 range bodies shrink from `~82 KB` to `~43.6 KB` before serialization, so Redis stores substantially less data than the raw response.
 - `System.Text.Json` serializes `byte[]` as base64, expanding the gzip payload by roughly one third (`~43.6 KB` → `~58 KB` before JSON/property overhead). For Redis memory/bandwidth-sensitive deployments, a binary serializer such as `ZiggyCreatures.FusionCache.Serialization.ProtoBufNet` (matching the FusionCache version) can store the gzip `byte[]` as length-delimited raw bytes instead; configure its `RuntimeTypeModel` for `HibpRangeCacheEntry`.
@@ -510,7 +518,7 @@ For typical signup/change-password traffic (thousands per day with strong passwo
 
 ### Cache memory estimate
 
-`MaxEntries` limits entry count, not bytes. The internal `MemoryCache` size limit adds ~5% headroom as described above. Each entry stores compressed or raw response payload bytes (`byte[]`): compressible HIBP responses are stored as standard gzip bytes when smaller (using `GZipStream`), while tiny, incompressible, and legacy entries remain raw response bytes. Recorded fixtures compress from `~82 KB` to `~43.6 KB` (`53.3%` of raw), `~78 KB` to `~41.4 KB` (`53.3%`), and `~69 KB` to `~36.3 KB` (`52.9%`) for padded SHA-1, unpadded SHA-1, and padded NTLM respectively. Each entry also stores `ETag`, `Last-Modified`, cache key, and FusionCache/MemoryCache metadata (roughly `0.5–1 KB` overhead per entry). Approximate body memory is therefore:
+`MaxEntries` limits entry count, not bytes. The internal `MemoryCache` size limit adds ~5% headroom as described above. Each entry stores compressed or raw response payload bytes (`byte[]`): with default compression settings (`CompressionEnabled = true`, `CompressionLevel = Optimal`), compressible HIBP responses are stored as standard gzip bytes when smaller (using `GZipStream`), while tiny, incompressible, legacy, and compression-disabled writes remain raw response bytes. The fixture sizes below assume `Optimal`; other levels affect new writes only and read compatibility is unchanged. Recorded fixtures compress from `~82 KB` to `~43.6 KB` (`53.3%` of raw), `~78 KB` to `~41.4 KB` (`53.3%`), and `~69 KB` to `~36.3 KB` (`52.9%`) for padded SHA-1, unpadded SHA-1, and padded NTLM respectively. Each entry also stores `ETag`, `Last-Modified`, cache key, and FusionCache/MemoryCache metadata (roughly `0.5–1 KB` overhead per entry). Approximate body memory is therefore:
 
 ```text
 approx memory ≈ ceil(MaxEntries / 0.95) × (gzip-compressed range bytes + ~0.5–1 KB metadata)
@@ -524,7 +532,7 @@ approx memory ≈ ceil(MaxEntries / 0.95) × (gzip-compressed range bytes + ~0.5
 
 Add roughly `0.5–1 MB` of metadata at the default `1024` entries (about `0.5–1 GB` at the `1,000,000` maximum). With `Add-Padding` enabled (the default), bodies are larger and more uniform; `1,000,000` entries is a validation ceiling, not a recommended production value. For memory-constrained hosts, keep `MaxEntries` low or use a byte-based cache sizing strategy instead of entry count.
 
-The cache package adds a caching `DelegatingHandler` to the named HIBP `HttpClient` (`HibpPasswordScreeningServiceCollectionExtensions.HttpClientName`). The handler caches successful range responses keyed by request URI and the `Add-Padding` header. Compressible HIBP range responses are stored as standard gzip bytes when smaller; tiny, incompressible, and legacy entries remain raw bytes. On a cache hit the handler decompresses the payload and returns the raw response text to the provider. `ETag` / `Last-Modified` are optional HTTP response headers and HIBP range responses commonly omit them, so the handler supports both modes. Cached entries are served directly from memory while fresh (`Duration`), whether or not they include conditional metadata (`ETag` / `Last-Modified`). Once an entry becomes stale, entries with `ETag` / `Last-Modified` values are conditionally revalidated (`If-None-Match` / `If-Modified-Since`); a `304 Not Modified` response becomes a synthetic `200 OK` using the cached body and re-saves the entry to restart the freshness and fail-safe windows. Stale entries without conditional metadata are refetched with an unconditional GET. The cache handler is ordered before the rate limiter and host resilience handlers so fresh cache hits skip them; registration order relative to `AddHibpPasswordScreening` does not matter.
+The cache package adds a caching `DelegatingHandler` to the named HIBP `HttpClient` (`HibpPasswordScreeningServiceCollectionExtensions.HttpClientName`). The handler caches successful range responses keyed by request URI and the `Add-Padding` header. Compressible HIBP range responses are stored as standard gzip bytes when compression is enabled (the default) and smaller; tiny, incompressible, legacy, and compression-disabled writes remain raw bytes. Reads always detect gzip magic, so raw, gzip, and mixed-level entries coexist. On a cache hit the handler decompresses the payload and returns the raw response text to the provider. `ETag` / `Last-Modified` are optional HTTP response headers and HIBP range responses commonly omit them, so the handler supports both modes. Cached entries are served directly from memory while fresh (`Duration`), whether or not they include conditional metadata (`ETag` / `Last-Modified`). Once an entry becomes stale, entries with `ETag` / `Last-Modified` values are conditionally revalidated (`If-None-Match` / `If-Modified-Since`); a `304 Not Modified` response becomes a synthetic `200 OK` using the cached body and re-saves the entry to restart the freshness and fail-safe windows. Stale entries without conditional metadata are refetched with an unconditional GET. The cache handler is ordered before the rate limiter and host resilience handlers so fresh cache hits skip them; registration order relative to `AddHibpPasswordScreening` does not matter.
 
 Entries are retained for up to `FailSafeMaxDuration` even after they become stale at `Duration`, so the handler can serve the last cached body when HIBP is unreachable (`HttpRequestException`). In that case the cached entry is left untouched and the next request still attempts to fetch or revalidate it. With no cached entry the exception propagates, and the provider reports `NotVerified` with reason `Unavailable`. Timeouts, caller cancellation, non-success HTTP responses, oversized bodies, and host resilience rejections (`TimeoutRejectedException`, `RateLimiterRejectedException`, `ExecutionRejectedException` such as an open circuit breaker) are not treated as stale-fallback cases; host resilience rejections flow through `ExceptionFailureReasonMapper` instead.
 
@@ -535,13 +543,13 @@ Response bodies are buffered with a 1 MiB cap, enforced while reading (so oversi
 The cache is intentionally a **prefix-range response cache**:
 
 - The cache key is the range request URI containing the hash prefix (five characters by default) plus the `Add-Padding` header value.
-- The cached value is the public HIBP range response body, stored as standard gzip bytes when compression is smaller or as raw bytes for tiny, incompressible, and legacy entries; it preserves occurrence counts and HTTP validators.
+- The cached value is the public HIBP range response body, stored as standard gzip bytes when compression is enabled and smaller or as raw bytes for tiny, incompressible, legacy, and compression-disabled entries; it preserves occurrence counts and HTTP validators.
 - One cached range serves every password whose hash shares that prefix, and preserves the full HIBP response data, including occurrence counts, padding, and HTTP validators when present.
 - The handler runs at the HTTP layer, where only the prefix range request and response are visible; it never sees the plaintext password or full password hash.
 
 This design preserves the k-anonymity privacy model. A compromised in-memory cache reveals only queried 5-character prefixes and public HIBP range data—not passwords or full password hashes. Prefixes are still request metadata and should not be logged or linked to users, but they expose only about 20 bits of the hash rather than a reusable password verifier.
 
-Memory can be reduced without changing the privacy model: compressible response bodies are already stored as gzip bytes (~47% smaller on recorded fixtures), and further reductions can come from tuning `MaxEntries`.
+Memory can be reduced without changing the privacy model: compressible response bodies are already stored as gzip bytes by default (`~47%` smaller on recorded fixtures), and further reductions can come from tuning `MaxEntries`, `Duration`, or compression options.
 
 ### Cache metrics
 

@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using BreachScreening.Password.Hibp.Cache;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
@@ -27,6 +28,8 @@ public sealed class HibpRangeCacheConfigurationTests
         Assert.Equal(1024, settings.MaxEntries);
         Assert.Equal(TimeSpan.FromHours(72), settings.Duration);
         Assert.Equal(TimeSpan.FromDays(7), settings.FailSafeMaxDuration);
+        Assert.True(settings.CompressionEnabled);
+        Assert.Equal(CompressionLevel.Optimal, settings.CompressionLevel);
         Assert.Equal(TimeSpan.FromHours(72), cache.DefaultEntryOptions.Duration);
         Assert.Equal(1L, cache.DefaultEntryOptions.Size ?? 0L);
         Assert.True(cache.DefaultEntryOptions.IsFailSafeEnabled);
@@ -49,7 +52,9 @@ public sealed class HibpRangeCacheConfigurationTests
             ("Hibp:RangeCache:KeyPrefix", "custom:"),
             ("Hibp:RangeCache:MaxEntries", "42"),
             ("Hibp:RangeCache:Duration", "00:05:00"),
-            ("Hibp:RangeCache:FailSafeMaxDuration", "2.00:00:00"));
+            ("Hibp:RangeCache:FailSafeMaxDuration", "2.00:00:00"),
+            ("Hibp:RangeCache:CompressionEnabled", "false"),
+            ("Hibp:RangeCache:CompressionLevel", "Fastest"));
 
         await using ServiceProvider provider = services.BuildServiceProvider();
 
@@ -62,6 +67,8 @@ public sealed class HibpRangeCacheConfigurationTests
         Assert.Equal("custom:", cacheOptions.KeyPrefix);
         Assert.Equal(TimeSpan.FromMinutes(5), cache.DefaultEntryOptions.Duration);
         Assert.Equal(TimeSpan.FromDays(2), cache.DefaultEntryOptions.FailSafeMaxDuration);
+        Assert.False(cacheOptions.CompressionEnabled);
+        Assert.Equal(CompressionLevel.Fastest, cacheOptions.CompressionLevel);
         Assert.Equal(1L, cache.DefaultEntryOptions.Size ?? 0L);
     }
 
@@ -250,6 +257,10 @@ public sealed class HibpRangeCacheConfigurationTests
         "Hibp:RangeCache:FailSafeMaxDuration",
         "00:00:00",
         "FailSafeMaxDuration must be greater than or equal to Duration and no longer than 365 days.")]
+    [InlineData(
+        "Hibp:RangeCache:CompressionLevel",
+        "99",
+        "CompressionLevel must be a defined CompressionLevel value.")]
     public void AddHibpRangeCache_InvalidConfigurationFailsStartupValidation(
         string key,
         string value,
@@ -269,6 +280,7 @@ public sealed class HibpRangeCacheConfigurationTests
     [Theory]
     [InlineData("Hibp:RangeCache:MaxEntries", "not-a-number", "MaxEntries")]
     [InlineData("Hibp:RangeCache:Duration", "not-a-timespan", "Duration")]
+    [InlineData("Hibp:RangeCache:CompressionLevel", "not-a-level", "CompressionLevel")]
     public void AddHibpRangeCache_InvalidConfigurationFormatFailsOptionsResolution(
         string key,
         string value,

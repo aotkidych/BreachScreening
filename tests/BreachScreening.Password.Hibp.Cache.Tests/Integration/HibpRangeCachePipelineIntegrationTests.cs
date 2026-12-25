@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
@@ -216,6 +217,171 @@ public sealed class HibpRangeCachePipelineIntegrationTests
         Assert.NotNull(entry);
         Assert.True(HibpRangeCacheCompression.IsCompressed(entry.Body));
         Assert.Equal(rawBody, HibpRangeCacheCompression.Decompress(entry.Body));
+    }
+
+    [Theory]
+    [InlineData(false, CompressionLevel.Optimal)]
+    [InlineData(true, CompressionLevel.NoCompression)]
+    public async Task CompressionDisabledOrNoCompression_StoresRawBodyForNewEntries(
+        bool compressionEnabled,
+        CompressionLevel compressionLevel)
+    {
+        byte[] rawBody = Encoding.UTF8.GetBytes(
+            string.Concat(Enumerable.Repeat($"{Sha1Suffix}:3\r\n", 500)));
+        var handler = new StubHttpMessageHandler((index, _) => index == 0
+            ? OkWithConditionalMetadata(Encoding.UTF8.GetString(rawBody), "\"etag-v1\"")
+            : throw new InvalidOperationException("Inner handler should not be called."));
+        await using ServiceProvider provider = CreateProvider(handler, options =>
+        {
+            options.CompressionEnabled = compressionEnabled;
+            options.CompressionLevel = compressionLevel;
+        });
+        var service = provider.GetRequiredService<IPasswordScreeningService>();
+        var cache = provider
+            .GetRequiredService<IFusionCacheProvider>()
+            .GetCache(HibpRangeCacheOptions.CacheName);
+
+        PasswordScreeningResult first = await service.ScreenAsync(
+            new PasswordScreeningContext(Password));
+        PasswordScreeningResult second = await service.ScreenAsync(
+            new PasswordScreeningContext(Password));
+
+        Assert.Equal(PasswordScreeningStatus.Breached, first.Status);
+        Assert.Equal(PasswordScreeningStatus.Breached, second.Status);
+        Assert.Equal(1, handler.CallCount);
+
+        HibpRangeCacheEntry? entry = await cache.GetOrDefaultAsync<HibpRangeCacheEntry?>(
+            CacheKey,
+            defaultValue: null);
+        Assert.NotNull(entry);
+        Assert.False(HibpRangeCacheCompression.IsCompressed(entry.Body));
+        Assert.Equal(rawBody, entry.Body);
+    }
+
+    [Fact]
+    public async Task ExistingCompressedEntry_IsServedWhenCompressionIsDisabled()
+    {
+        byte[] rawBody = Encoding.UTF8.GetBytes(
+            string.Concat(Enumerable.Repeat($"{Sha1Suffix}:3\r\n", 500)));
+        byte[] compressedBody = HibpRangeCacheCompression.Compress(
+            rawBody,
+            HibpRangeCacheCompressionSettings.Default);
+        var handler = new StubHttpMessageHandler((_, _) =>
+            throw new InvalidOperationException("Inner handler should not be called."));
+        await using ServiceProvider provider = CreateProvider(handler, options =>
+        {
+            options.CompressionEnabled = false;
+        });
+        var cache = provider
+            .GetRequiredService<IFusionCacheProvider>()
+            .GetCache(HibpRangeCacheOptions.CacheName);
+        await cache.SetAsync(
+            CacheKey,
+            new HibpRangeCacheEntry { Body = compressedBody });
+        var service = provider.GetRequiredService<IPasswordScreeningService>();
+
+        PasswordScreeningResult result = await service.ScreenAsync(
+            new PasswordScreeningContext(Password));
+
+        Assert.Equal(PasswordScreeningStatus.Breached, result.Status);
+        Assert.Equal(3, result.Occurrences);
+        Assert.Equal(0, handler.CallCount);
+
+        HibpRangeCacheEntry? entry = await cache.GetOrDefaultAsync<HibpRangeCacheEntry?>(
+            CacheKey,
+            defaultValue: null);
+        Assert.NotNull(entry);
+        Assert.True(HibpRangeCacheCompression.IsCompressed(entry.Body));
+        Assert.Equal(rawBody, HibpRangeCacheCompression.Decompress(entry.Body));
+    }
+
+    [Fact]
+    public async Task StaleCompressedEntry_RevalidationWithCompressionDisabled_KeepsCompressedBody()
+    {
+        byte[] rawBody = Encoding.UTF8.GetBytes(
+            string.Concat(Enumerable.Repeat($"{Sha1Suffix}:3\r\n", 500)));
+        byte[] compressedBody = HibpRangeCacheCompression.Compress(
+            rawBody,
+            HibpRangeCacheCompressionSettings.Default);
+        var handler = new StubHttpMessageHandler((_, _) =>
+            new HttpResponseMessage(HttpStatusCode.NotModified));
+        await using ServiceProvider provider = CreateProvider(handler, options =>
+        {
+            options.Duration = TimeSpan.FromMilliseconds(50);
+            options.FailSafeMaxDuration = TimeSpan.FromMinutes(1);
+            options.CompressionEnabled = false;
+        });
+        var cache = provider
+            .GetRequiredService<IFusionCacheProvider>()
+            .GetCache(HibpRangeCacheOptions.CacheName);
+        await cache.SetAsync(
+            CacheKey,
+            new HibpRangeCacheEntry
+            {
+                Body = compressedBody,
+                ETag = "\"etag-v1\""
+            });
+        var service = provider.GetRequiredService<IPasswordScreeningService>();
+        await Task.Delay(TimeSpan.FromMilliseconds(200));
+
+        PasswordScreeningResult result = await service.ScreenAsync(
+            new PasswordScreeningContext(Password));
+
+        Assert.Equal(PasswordScreeningStatus.Breached, result.Status);
+        Assert.Equal(3, result.Occurrences);
+        Assert.Equal(1, handler.CallCount);
+        Assert.Equal("\"etag-v1\"", handler.IfNoneMatches[0]);
+
+        HibpRangeCacheEntry? entry = await cache.GetOrDefaultAsync<HibpRangeCacheEntry?>(
+            CacheKey,
+            defaultValue: null);
+        Assert.NotNull(entry);
+        Assert.True(HibpRangeCacheCompression.IsCompressed(entry.Body));
+        Assert.Equal(rawBody, HibpRangeCacheCompression.Decompress(entry.Body));
+        Assert.Equal("\"etag-v1\"", entry.ETag);
+    }
+
+    [Fact]
+    public async Task ExistingRawEntry_AfterConditionalRefresh_IsStoredCompressed()
+    {
+        byte[] rawBody = Encoding.UTF8.GetBytes($"{Sha1Suffix}:3");
+        byte[] refreshedBody = Encoding.UTF8.GetBytes(
+            string.Concat(Enumerable.Repeat($"{Sha1Suffix}:3\r\n", 500)));
+        var handler = new StubHttpMessageHandler((_, _) =>
+            OkWithConditionalMetadata(Encoding.UTF8.GetString(refreshedBody), "\"etag-v2\""));
+        await using ServiceProvider provider = CreateProvider(handler, options =>
+        {
+            options.Duration = TimeSpan.FromMilliseconds(50);
+            options.FailSafeMaxDuration = TimeSpan.FromMinutes(1);
+        });
+        var cache = provider
+            .GetRequiredService<IFusionCacheProvider>()
+            .GetCache(HibpRangeCacheOptions.CacheName);
+        await cache.SetAsync(
+            CacheKey,
+            new HibpRangeCacheEntry
+            {
+                Body = rawBody,
+                ETag = "\"etag-v1\""
+            });
+        var service = provider.GetRequiredService<IPasswordScreeningService>();
+        await Task.Delay(TimeSpan.FromMilliseconds(200));
+
+        PasswordScreeningResult result = await service.ScreenAsync(
+            new PasswordScreeningContext(Password));
+
+        Assert.Equal(PasswordScreeningStatus.Breached, result.Status);
+        Assert.Equal(3, result.Occurrences);
+        Assert.Equal(1, handler.CallCount);
+        Assert.Equal("\"etag-v1\"", handler.IfNoneMatches[0]);
+
+        HibpRangeCacheEntry? entry = await cache.GetOrDefaultAsync<HibpRangeCacheEntry?>(
+            CacheKey,
+            defaultValue: null);
+        Assert.NotNull(entry);
+        Assert.True(HibpRangeCacheCompression.IsCompressed(entry.Body));
+        Assert.Equal(refreshedBody, HibpRangeCacheCompression.Decompress(entry.Body));
+        Assert.Equal("\"etag-v2\"", entry.ETag);
     }
 
     [Fact]

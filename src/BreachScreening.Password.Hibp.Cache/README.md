@@ -2,7 +2,9 @@
 
 Optional FusionCache-based caching for `BreachScreening.Password.Hibp` range responses.
 
-The cache stores successful HIBP range responses keyed by prefix URI and the `Add-Padding` header value. It never stores plaintext passwords or full password hashes. Compressible responses are stored as standard gzip bytes (~47% smaller than raw text on recorded fixtures) and decompressed on cache hits; tiny, incompressible, and legacy entries remain raw bytes.
+The cache stores successful HIBP range responses keyed by prefix URI and the `Add-Padding` header value. It never stores plaintext passwords or full password hashes. By default, compressible responses are stored as standard gzip bytes (~47% smaller than raw text on recorded fixtures) and decompressed on cache hits; tiny, incompressible, and legacy entries remain raw bytes.
+
+Compression applies only to new cache writes and is controlled by `CompressionEnabled` (default `true`) and `CompressionLevel` (default `CompressionLevel.Optimal`). Set `CompressionEnabled = false` or `CompressionLevel = CompressionLevel.NoCompression` to store new bodies raw. Reads always detect gzip magic, so existing compressed entries remain readable after changing or disabling compression; existing entries keep their encoding until replaced or expired (a `304 Not Modified` revalidation leaves them unchanged), and entries compressed with different levels can coexist because each gzip stream is self-describing.
 
 ## Install
 
@@ -38,7 +40,7 @@ Registration order relative to `AddHibpPasswordScreening` does not matter; the c
 - Stale entries without conditional metadata are refetched with an unconditional GET.
 - Entries are retained up to `FailSafeMaxDuration`; a retained stale body is served only when the transport throws `HttpRequestException`, and the entry is left untouched for the next retry.
 
-Defaults: `MaxEntries = 1024` target retained entries, `Duration = 72` hours, and `FailSafeMaxDuration = 7` days. The dedicated `MemoryCache` adds compaction headroom (`SizeLimit = ceil(MaxEntries / 0.95)`) so its default 5% compaction watermark stays at or above `MaxEntries`.
+Defaults: `MaxEntries = 1024` target retained entries, `Duration = 72` hours, `FailSafeMaxDuration = 7` days, `CompressionEnabled = true`, and `CompressionLevel = CompressionLevel.Optimal`. The dedicated `MemoryCache` adds compaction headroom (`SizeLimit = ceil(MaxEntries / 0.95)`) so its default 5% compaction watermark stays at or above `MaxEntries`.
 
 ## Extending the cache
 

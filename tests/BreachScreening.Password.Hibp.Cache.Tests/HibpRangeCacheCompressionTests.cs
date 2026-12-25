@@ -12,7 +12,9 @@ public sealed class HibpRangeCacheCompressionTests
         string line = "003CD215739D7C1B2218670D26F81408237:2\r\n";
         byte[] raw = Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat(line, 500)));
 
-        byte[] stored = HibpRangeCacheCompression.Compress(raw);
+        byte[] stored = HibpRangeCacheCompression.Compress(
+            raw,
+            HibpRangeCacheCompressionSettings.Default);
 
         Assert.True(HibpRangeCacheCompression.IsCompressed(stored));
         Assert.True(stored.Length < raw.Length);
@@ -25,7 +27,9 @@ public sealed class HibpRangeCacheCompressionTests
     {
         byte[] raw = Encoding.UTF8.GetBytes("short");
 
-        byte[] stored = HibpRangeCacheCompression.Compress(raw);
+        byte[] stored = HibpRangeCacheCompression.Compress(
+            raw,
+            HibpRangeCacheCompressionSettings.Default);
 
         Assert.Same(raw, stored);
         Assert.False(HibpRangeCacheCompression.IsCompressed(stored));
@@ -43,11 +47,82 @@ public sealed class HibpRangeCacheCompressionTests
     }
 
     [Fact]
+    public void Compress_DisabledOrNoCompression_ReturnsRawBody()
+    {
+        string line = "003CD215739D7C1B2218670D26F81408237:2\r\n";
+        byte[] raw = Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat(line, 500)));
+
+        Assert.Same(
+            raw,
+            HibpRangeCacheCompression.Compress(
+                raw,
+                new HibpRangeCacheCompressionSettings(
+                    Enabled: false,
+                    CompressionLevel.Optimal)));
+        Assert.Same(
+            raw,
+            HibpRangeCacheCompression.Compress(
+                raw,
+                new HibpRangeCacheCompressionSettings(
+                    Enabled: true,
+                    CompressionLevel.NoCompression)));
+    }
+
+    [Fact]
+    public void FromOptions_UsesDefaults_WhenOptionsAreAbsent()
+    {
+        Assert.Equal(
+            HibpRangeCacheCompressionSettings.Default,
+            HibpRangeCacheCompressionSettings.FromOptions(null));
+        Assert.Equal(
+            HibpRangeCacheCompressionSettings.Default,
+            HibpRangeCacheCompressionSettings.FromOptions(new HibpRangeCacheOptions()));
+    }
+
+    [Fact]
+    public void FromOptions_CopiesConfiguredCompressionSettings()
+    {
+        var options = new HibpRangeCacheOptions
+        {
+            CompressionEnabled = false,
+            CompressionLevel = CompressionLevel.Fastest
+        };
+
+        HibpRangeCacheCompressionSettings settings =
+            HibpRangeCacheCompressionSettings.FromOptions(options);
+
+        Assert.False(settings.Enabled);
+        Assert.Equal(CompressionLevel.Fastest, settings.Level);
+    }
+
+    [Theory]
+    [InlineData(CompressionLevel.Fastest)]
+    [InlineData(CompressionLevel.Optimal)]
+    [InlineData(CompressionLevel.SmallestSize)]
+    public void Compress_RequestedLevel_ProducesDecompressibleGzip(CompressionLevel level)
+    {
+        string line = "003CD215739D7C1B2218670D26F81408237:2\r\n";
+        byte[] raw = Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat(line, 500)));
+
+        byte[] stored = HibpRangeCacheCompression.Compress(
+            raw,
+            new HibpRangeCacheCompressionSettings(
+                Enabled: true,
+                level));
+
+        Assert.True(HibpRangeCacheCompression.IsCompressed(stored));
+        Assert.True(stored.Length < raw.Length);
+        Assert.Equal(raw, HibpRangeCacheCompression.Decompress(stored));
+    }
+
+    [Fact]
     public void Compress_ReturnsEmptyBody_AsIs()
     {
         byte[] raw = [];
 
-        byte[] stored = HibpRangeCacheCompression.Compress(raw);
+        byte[] stored = HibpRangeCacheCompression.Compress(
+            raw,
+            HibpRangeCacheCompressionSettings.Default);
 
         Assert.Same(raw, stored);
         Assert.False(HibpRangeCacheCompression.IsCompressed(stored));
@@ -68,7 +143,9 @@ public sealed class HibpRangeCacheCompressionTests
     public void Decompress_ThrowsInvalidDataException_WhenExpandedBodyExceedsLimit()
     {
         byte[] oversized = new byte[CachingHibpPrefixRangeHandler.MaxResponseBodyBytes + 1];
-        byte[] stored = HibpRangeCacheCompression.Compress(oversized);
+        byte[] stored = HibpRangeCacheCompression.Compress(
+            oversized,
+            HibpRangeCacheCompressionSettings.Default);
 
         Assert.True(HibpRangeCacheCompression.IsCompressed(stored));
         Assert.Throws<InvalidDataException>(
@@ -79,7 +156,9 @@ public sealed class HibpRangeCacheCompressionTests
     public void Decompress_AllowsBodyAtMaximumLimit()
     {
         byte[] raw = new byte[CachingHibpPrefixRangeHandler.MaxResponseBodyBytes];
-        byte[] stored = HibpRangeCacheCompression.Compress(raw);
+        byte[] stored = HibpRangeCacheCompression.Compress(
+            raw,
+            HibpRangeCacheCompressionSettings.Default);
 
         Assert.True(HibpRangeCacheCompression.IsCompressed(stored));
         Assert.Equal(raw, HibpRangeCacheCompression.Decompress(stored));

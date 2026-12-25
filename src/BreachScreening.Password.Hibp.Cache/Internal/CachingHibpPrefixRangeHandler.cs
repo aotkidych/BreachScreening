@@ -19,6 +19,7 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
 
     private readonly IFusionCache _cache;
     private readonly string _keyPrefix;
+    private readonly HibpRangeCacheCompressionSettings _compression;
     private readonly HibpRangeCacheMetrics? _metrics;
     private readonly ILogger<CachingHibpPrefixRangeHandler>? _logger;
 
@@ -30,7 +31,10 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
     {
         ArgumentNullException.ThrowIfNull(cacheProvider);
         _cache = cacheProvider.GetCache(HibpRangeCacheOptions.CacheName);
-        _keyPrefix = options?.Value.KeyPrefix ?? HibpRangeCacheOptions.DefaultKeyPrefix;
+
+        HibpRangeCacheOptions? cacheOptions = options?.Value;
+        _keyPrefix = cacheOptions?.KeyPrefix ?? HibpRangeCacheOptions.DefaultKeyPrefix;
+        _compression = HibpRangeCacheCompressionSettings.FromOptions(cacheOptions);
         _metrics = metrics;
         _logger = logger;
     }
@@ -230,7 +234,7 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
                 body = buffer.ToArray();
             }
 
-            byte[] storedBody = HibpRangeCacheCompression.Compress(body);
+            byte[] storedBody = HibpRangeCacheCompression.Compress(body, _compression);
 
             await _cache.SetAsync(
                 cacheKey,
