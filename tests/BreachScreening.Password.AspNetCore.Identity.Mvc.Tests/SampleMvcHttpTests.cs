@@ -43,6 +43,7 @@ public sealed class SampleMvcHttpTests
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Contains(BreachedMessage, await response.Content.ReadAsStringAsync());
+        Assert.Equal(0, factory.Hibp.CallCount);
         Assert.True(File.Exists(factory.DatabasePath), "The isolated SQLite database should have been created.");
 
         using HttpResponseMessage home = await client.GetAsync("/");

@@ -4,6 +4,7 @@ using BreachScreening.Password.AspNetCore.Identity.Mvc.Data;
 using BreachScreening.Password.AspNetCore.Identity.Mvc.Filters;
 using BreachScreening.Password.AspNetCore.Identity.Mvc.Models;
 using BreachScreening.Password.AspNetCore.Identity.Mvc.Services;
+using BreachScreening.Password.Blacklist;
 using BreachScreening.Password.Hibp;
 using BreachScreening.Password.Hibp.Cache;
 using Microsoft.AspNetCore.Identity;
@@ -73,6 +74,10 @@ builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options =>
     })
     .AddEntityFrameworkStores<AppDbContext>()
     .AddDefaultTokenProviders();
+
+// Local common-password pre-check; register before HIBP so common passwords
+// avoid outbound HIBP requests.
+builder.Services.AddBlacklistPasswordScreening();
 
 // HIBP password screening with host-configured HTTP resilience.
 builder.Services

@@ -6,7 +6,7 @@
 [![NuGet](https://img.shields.io/nuget/v/BreachScreening.Password.svg?style=flat-square)](https://www.nuget.org/packages/BreachScreening.Password/)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square)](https://github.com/aotkidych/BreachScreening/blob/main/LICENSE)
 
-BreachScreening is a .NET library for checking whether passwords appear in known data breaches. It provides a provider-agnostic core contract, a Have I Been Pwned (HIBP) Pwned Passwords provider using k-anonymity, optional FusionCache response caching, and an ASP.NET Core Identity `IPasswordValidator<TUser>` integration.
+BreachScreening is a .NET library for checking whether passwords appear in known data breaches. It provides a provider-agnostic core contract, a Have I Been Pwned (HIBP) Pwned Passwords provider using k-anonymity, an optional local common-password blacklist pre-check, optional FusionCache response caching, and an ASP.NET Core Identity `IPasswordValidator<TUser>` integration.
 
 The HIBP provider uses the [Have I Been Pwned Pwned Passwords API](https://haveibeenpwned.com/API/v3#PwnedPasswords). Password breach data is provided by [Have I Been Pwned](https://haveibeenpwned.com/); this project is not affiliated with or endorsed by Have I Been Pwned.
 
@@ -16,6 +16,7 @@ The HIBP provider uses the [Have I Been Pwned Pwned Passwords API](https://havei
 - **Provider-agnostic core** — the screening contract is independent of the breach data source; multiple `IPasswordScreeningProvider` implementations compose in order via `CompositePasswordScreeningService`.
 - **ASP.NET Core Identity integration** — validates new and changed passwords through `IPasswordValidator<TUser>`.
 - **Configurable unavailable policy** — fail open (`Allow`), fail closed (`Reject`), or allow with `AllowAndRequireChange`.
+- **Local common-password pre-check** — optional embedded HMAC-SHA256 blacklist rejects the most common passwords without calling HIBP.
 - **Optional response caching** — FusionCache-based range caching with fresh-hit serving, stale conditional revalidation, and stale fallback.
 - **Resilient HTTP** — built-in outbound rate limiting, automatic response decompression, and host-configurable retries and timeouts.
 - **Observable** — `System.Diagnostics.Metrics` metrics and standard `ILogger<T>` logging, collected only when the host subscribes.
@@ -26,7 +27,10 @@ The HIBP provider uses the [Have I Been Pwned Pwned Passwords API](https://havei
 ```csharp
 using BreachScreening.Password;
 using BreachScreening.Password.AspNetCore.Identity;
+using BreachScreening.Password.Blacklist;
 using BreachScreening.Password.Hibp;
+
+builder.Services.AddBlacklistPasswordScreening();
 
 builder.Services.AddHibpPasswordScreening(options =>
 {
@@ -42,7 +46,7 @@ PasswordScreeningResult result = await screeningService.ScreenAsync(
 
 With `AddPasswordScreeningValidator<TUser>()` registered, ASP.NET Core Identity screens passwords during registration, password changes, password resets, and other password validation flows automatically.
 
-`AddHibpPasswordScreening` registers the HIBP provider as an `IPasswordScreeningProvider` and ensures the default `IPasswordScreeningService` composite is available. Custom providers implement `IPasswordScreeningProvider`, register themselves in DI, and may call `AddPasswordScreening()` (idempotent); providers run in registration order as a priority chain, where the first `Breached` or `NotBreached` result is terminal and later providers are consulted after `NotVerified` or `NoDecision` (an abstention that is not treated as a failure).
+`AddBlacklistPasswordScreening` registers the local common-password pre-check provider; register it before HIBP so blocked passwords short-circuit later providers. `AddHibpPasswordScreening` registers the HIBP provider as an `IPasswordScreeningProvider` and ensures the default `IPasswordScreeningService` composite is available. Custom providers implement `IPasswordScreeningProvider`, register themselves in DI, and may call `AddPasswordScreening()` (idempotent); providers run in registration order as a priority chain, where the first `Breached` or `NotBreached` result is terminal and later providers are consulted after `NotVerified` or `NoDecision` (an abstention that is not treated as a failure).
 
 ## Supported Platforms
 
@@ -68,6 +72,7 @@ Release history is tracked in [CHANGELOG.md](https://github.com/aotkidych/Breach
 | `BreachScreening.Password` | Provider-agnostic contracts, context, results, failure reasons, and composite provider orchestration | [NuGet](https://www.nuget.org/packages/BreachScreening.Password/) |
 | `BreachScreening.Password.Hibp` | HIBP Pwned Passwords provider (`IPasswordScreeningProvider`) using k-anonymity, rate limiting, and metrics | [NuGet](https://www.nuget.org/packages/BreachScreening.Password.Hibp/) |
 | `BreachScreening.Password.Hibp.Cache` | Optional FusionCache caching handler and cache metrics | [NuGet](https://www.nuget.org/packages/BreachScreening.Password.Hibp.Cache/) |
+| `BreachScreening.Password.Blacklist` | Embedded HMAC-SHA256 common-password pre-check provider returning `Breached` on match and `NoDecision` on miss | [NuGet](https://www.nuget.org/packages/BreachScreening.Password.Blacklist/) |
 | `BreachScreening.Password.AspNetCore.Identity` | ASP.NET Core Identity `IPasswordValidator<TUser>` integration and policies | [NuGet](https://www.nuget.org/packages/BreachScreening.Password.AspNetCore.Identity/) |
 
 The repository also contains a manual MVC sample in [samples/BreachScreening.Password.AspNetCore.Identity.Mvc](https://github.com/aotkidych/BreachScreening/tree/main/samples/BreachScreening.Password.AspNetCore.Identity.Mvc).
@@ -77,6 +82,7 @@ The repository also contains a manual MVC sample in [samples/BreachScreening.Pas
 - Checking passwords against known breaches during registration, login, or password change
 - Enforcing breached-password policies in ASP.NET Core Identity
 - Privacy-preserving HIBP integration using k-anonymity
+- Rejecting common passwords locally before making an HIBP request
 - Reducing outbound HIBP traffic with optional response caching
 - Monitoring password screening and cache behavior with OpenTelemetry-compatible metrics
 

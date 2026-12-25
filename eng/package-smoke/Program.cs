@@ -3,6 +3,7 @@ using System.Net.Sockets;
 using System.Text;
 using BreachScreening.Password;
 using BreachScreening.Password.AspNetCore.Identity;
+using BreachScreening.Password.Blacklist;
 using BreachScreening.Password.Hibp;
 using BreachScreening.Password.Hibp.Cache;
 using Microsoft.AspNetCore.Identity;
@@ -102,6 +103,27 @@ internal static class Program
         {
             throw new InvalidOperationException(
                 $"Expected 2 HTTP requests before the transport failure, got {server.RequestCount}.");
+        }
+
+        var blacklistServices = new ServiceCollection();
+        blacklistServices.AddBlacklistPasswordScreening();
+        await using ServiceProvider blacklistProvider = blacklistServices.BuildServiceProvider();
+        IPasswordScreeningService blacklistScreening =
+            blacklistProvider.GetRequiredService<IPasswordScreeningService>();
+        PasswordScreeningResult blocked = await blacklistScreening.ScreenAsync(
+            new PasswordScreeningContext("password"));
+        PasswordScreeningResult allowed = await blacklistScreening.ScreenAsync(
+            new PasswordScreeningContext("BreachScreening.PackageSmoke.Safe-Not-In-Top-1000!"));
+        if (!blocked.IsBreached || blocked.Occurrences != 1)
+        {
+            throw new InvalidOperationException(
+                "Expected the blacklist package to reject a common password with one occurrence.");
+        }
+
+        if (allowed.Status != PasswordScreeningStatus.NotBreached)
+        {
+            throw new InvalidOperationException(
+                "Expected the blacklist package to return NotBreached for a non-listed password.");
         }
 
         Console.WriteLine("Package smoke test passed.");

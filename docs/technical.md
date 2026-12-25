@@ -12,17 +12,19 @@ By default, BreachScreening hashes the password locally with SHA-1, sends only t
 
 ## Package architecture
 
-BreachScreening is split into four packages around a provider-agnostic core: the HIBP provider implements `IPasswordScreeningProvider`, the core composes providers through `CompositePasswordScreeningService`, the optional cache package adds an HTTP handler and FusionCache layer, and the Identity package integrates screening into `IPasswordValidator<TUser>`.
+BreachScreening is split into five packages around a provider-agnostic core: the HIBP provider implements `IPasswordScreeningProvider`, the blacklist provider is a local common-password pre-check, the core composes providers through `CompositePasswordScreeningService`, the optional cache package adds an HTTP handler and FusionCache layer, and the Identity package integrates screening into `IPasswordValidator<TUser>`.
 
 ```mermaid
 flowchart TB
     Identity["BreachScreening.Password.AspNetCore.Identity"]
     Cache["BreachScreening.Password.Hibp.Cache<br/>(optional)"]
     Hibp["BreachScreening.Password.Hibp"]
+    Blacklist["BreachScreening.Password.Blacklist"]
     Core["BreachScreening.Password<br/>(contracts and composition)"]
 
     Identity --> Core
     Hibp --> Core
+    Blacklist --> Core
     Cache -.-> Hibp
 ```
 
@@ -30,6 +32,7 @@ flowchart TB
 |---|---|---|
 | `BreachScreening.Password` | Core contracts, context, result, failure reasons, composite provider orchestration | `Microsoft.Extensions.DependencyInjection.Abstractions` |
 | `BreachScreening.Password.Hibp` | HIBP provider (`IPasswordScreeningProvider`), hashing, rate limiting, provider metrics | Core |
+| `BreachScreening.Password.Blacklist` | Embedded HMAC-SHA256 common-password pre-check (`IPasswordScreeningProvider`), returning `Breached` on match and `NoDecision` on miss | Core |
 | `BreachScreening.Password.Hibp.Cache` | Optional cache handler and cache metrics | Hibp, FusionCache |
 | `BreachScreening.Password.AspNetCore.Identity` | Identity password validator and policies | Core, `Microsoft.AspNetCore.App` |
 
@@ -179,6 +182,29 @@ Provider checklist:
 - Do not log or persist `context.Password`; hash locally before lookup.
 - Register with the lifetime that matches its dependencies; a singleton provider must not capture scoped services.
 - Registration order is priority order: before HIBP to short-circuit on `Breached` or `NotBreached`, after HIBP to act as fallback when HIBP returns `NotVerified`.
+
+### Common-password blacklist pre-check
+
+`BreachScreening.Password.Blacklist` embeds 1,000 HMAC-SHA256 hashes of the most common passwords as generated C# data (no plaintext). Register it before HIBP so common passwords short-circuit HIBP, the cache, and the rate limiter:
+
+```csharp
+using BreachScreening.Password.Blacklist;
+using BreachScreening.Password.Hibp;
+
+builder.Services.AddBlacklistPasswordScreening();
+builder.Services.AddHibpPasswordScreening(options =>
+{
+    options.BaseAddress = new Uri("https://api.pwnedpasswords.com/");
+    options.UserAgent = "BreachScreening.Password.Hibp/1.0.0";
+});
+```
+
+- Match → `PasswordScreeningResult.Breached(1)` (`Occurrences` is a local presence indicator, not a breach count).
+- Miss → `PasswordScreeningResult.NoDecision`, so later providers run.
+- Exact UTF-8, case-sensitive matching without trimming or Unicode normalization; hashes are zeroed after lookup.
+- Uses a public default domain key; the embedded list is derived from SecLists `Pwdb_top-1000.txt` (see the package's `THIRD-PARTY-NOTICES.md`).
+- Additional password-list loading/options are not yet implemented in this initial package version.
+- If used alone, a miss returns `NotBreached`, meaning "not found in the configured local blacklist," not "checked against all known breaches."
 
 ## ASP.NET Core Identity integration
 

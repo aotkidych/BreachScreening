@@ -2,10 +2,11 @@
 
 ## Repo shape
 
-- .NET 10 (`net10.0`) solution `BreachScreening.slnx` contains 4 library packages, 4 xUnit test projects, and the MVC manual sample.
+- .NET 10 (`net10.0`) solution `BreachScreening.slnx` contains 5 library packages, 5 xUnit test projects, and the MVC manual sample.
 - `src/BreachScreening.Password`: core contracts (`IPasswordScreeningService`, `PasswordScreeningContext`, results/reasons).
 - `src/BreachScreening.Password.Hibp`: HIBP provider, options/validation, hashing, rate limiting, metrics.
 - `src/BreachScreening.Password.Hibp.Cache`: optional FusionCache caching handler and cache metrics.
+- `src/BreachScreening.Password.Blacklist`: embedded HMAC-SHA256 common-password pre-check provider.
 - `src/BreachScreening.Password.AspNetCore.Identity`: `IPasswordValidator<TUser>` integration and policies.
 - `samples/BreachScreening.Password.AspNetCore.Identity.Mvc`: manual sample only; no tests are expected there (its end-to-end tests live in `tests/BreachScreening.Password.AspNetCore.Identity.Mvc.Tests`).
 - `tests/Fixtures/Hibp/`: recorded real HIBP response fixtures shared (linked `None` items) into the Hibp and Cache test outputs. Keep fixture shapes/content intact; contract tests assert exact counts/line formats.
@@ -56,10 +57,11 @@
 - `HibpRateLimitingHandlerOrderingFilter` places the rate-limiting handler inside host resilience/retry handlers so every outbound attempt (including retries) consumes a token regardless of whether resilience is registered before or after `AddHibpPasswordScreening`; fresh cache hits still skip rate limiting.
 - Defaults: `HibpRangeCacheOptions.MaxEntries = 1024`, `Duration = 72h`, `FailSafeMaxDuration = 7d`, `CompressionEnabled = true`, `CompressionLevel = Optimal`; cache package owns a dedicated keyed `MemoryCache` + named FusionCache and must not modify host `IMemoryCache`/default `IFusionCache`.
 - Identity validator defaults to fail-open `NotVerifiedBehavior.Allow` (host policy decision). `PasswordScreeningContext.MaxPasswordLength = 1024` and `PasswordScreeningValidator`'s `PasswordTooLong` pre-check are deliberately duplicated (context invariant + Identity error instead of throwing); keep both.
+- Blacklist provider embeds 1,000 HMAC-SHA256 hashes as generated C# data using a public default domain key (no plaintext) and returns `Breached(1)` on match / `NoDecision` on miss; register it before other providers. It currently has no options or additional password-loading API.
 
 ## Testing quirks
 
-- Unit, integration, contract, and property tests live in the four test projects; don't add tests to the MVC sample. Identity integration tests use real `UserManager<TUser>`/`InMemoryUserPasswordStore` + `AddDataProtection`/`AddDefaultTokenProviders` rather than EF/MVC.
+- Unit, integration, contract, and property tests live in the five test projects; don't add tests to the MVC sample. Identity integration tests use real `UserManager<TUser>`/`InMemoryUserPasswordStore` + `AddDataProtection`/`AddDefaultTokenProviders` rather than EF/MVC.
 - Tests using global `MeterListener` (`MetricsCapture`) belong to `[Collection("HibpMetrics")]` or `[Collection("HibpRangeCacheMetrics")]` so metrics assertions do not run in parallel; keep `MetricsCapture` thread-safe.
 - `RawHttpServer` in Hibp integration tests is a loopback TCP server for real `SocketsHttpHandler` behavior (gzip/deflate, chunked, TLS, resets, redirects, timeouts). Cache/transport tests often use short `Duration` (50 ms) plus `Task.Delay`; preserve margins when changing timings.
 - FsCheck property tests use `[Property(MaxTest = ...)]` from `FsCheck.Xunit`; keep properties deterministic/no-network.

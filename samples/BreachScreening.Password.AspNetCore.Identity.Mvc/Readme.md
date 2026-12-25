@@ -10,7 +10,7 @@ dotnet run --project samples/BreachScreening.Password.AspNetCore.Identity.Mvc
 
 Open the URL shown in the console (default `http://localhost:5000`).
 
-The sample references the published `BreachScreening.*` NuGet packages (`BreachScreeningPackageVersion` in the project file) rather than local project references. After publishing a new package version, sync the sample project to the tag on the current commit:
+The sample references the published `BreachScreening.*` NuGet packages (`BreachScreeningPackageVersion` in the project file) rather than local project references, except `BreachScreening.Password.Blacklist`, which is currently referenced as a local project until its package is published. After publishing a new package version, sync the sample project to the tag on the current commit:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File eng\update-sample-package-version.ps1 -DryRun
@@ -18,6 +18,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File eng\update-sample-package-ve
 ```
 
 Pass `-Tag v1.0.0` to select a specific tag, or `-WhatIf` to preview the change.
+
+The sample registers the local common-password blacklist pre-check (`AddBlacklistPasswordScreening()`) before HIBP, so common passwords such as `password` are rejected locally without an outbound HIBP request.
 
 The sample configures `Microsoft.Extensions.Http.Resilience` (Polly-based standard resilience handler) on the HIBP `HttpClient`: retries, per-attempt and total timeouts, circuit breaker, and rate limiter. The HIBP service timeout is set higher than the resilience total timeout so the pipeline controls retries and timeouts. It also demonstrates `ExceptionFailureReasonMapper`, mapping Polly rejection exceptions to `NotVerified` results (`timeout` for `TimeoutRejectedException`, `unavailable` for other `ExecutionRejectedException` types such as an open circuit breaker, and `rate_limited` for `RateLimiterRejectedException`).
 

@@ -19,6 +19,7 @@
     <PackageReference Include="BreachScreening.Password" Version="$(BreachScreeningPackageVersion)" />
     <PackageReference Include="BreachScreening.Password.AspNetCore.Identity" Version="$(BreachScreeningPackageVersion)" />
     <PackageReference Include="BreachScreening.Password.Hibp" Version="$(BreachScreeningPackageVersion)" />
+    <PackageReference Include="BreachScreening.Password.Blacklist" Version="$(BreachScreeningPackageVersion)" />
     <PackageReference Include="BreachScreening.Password.Hibp.Cache" Version="$(BreachScreeningPackageVersion)" />
   </ItemGroup>
 

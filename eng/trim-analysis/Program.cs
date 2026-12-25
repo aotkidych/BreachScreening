@@ -1,11 +1,13 @@
 using BreachScreening.Password;
 using BreachScreening.Password.AspNetCore.Identity;
+using BreachScreening.Password.Blacklist;
 using BreachScreening.Password.Hibp;
 using BreachScreening.Password.Hibp.Cache;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 
 var services = new ServiceCollection();
+services.AddBlacklistPasswordScreening();
 services.AddHibpPasswordScreening(options =>
 {
     options.BaseAddress = new Uri("https://api.pwnedpasswords.com/");
