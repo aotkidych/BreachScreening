@@ -578,18 +578,20 @@ public sealed class HibpRangeCachePipelineIntegrationTests
             : throw new HttpRequestException("HIBP unavailable"));
         await using ServiceProvider provider = CreateProvider(handler, options =>
         {
-            // Total lifetime is FailSafeMaxDuration (1000 ms) from the write, not
-            // Duration + FailSafeMaxDuration (1400 ms): stale is served at ~700 ms,
-            // and the entry is gone by ~1200 ms.
-            options.Duration = TimeSpan.FromMilliseconds(400);
-            options.FailSafeMaxDuration = TimeSpan.FromMilliseconds(1000);
+            // Total lifetime is FailSafeMaxDuration (4000 ms) from the write, not
+            // Duration + FailSafeMaxDuration (6000 ms). Sampling at ~3000 ms leaves
+            // 1000 ms of headroom on both edges of the stale window, and sampling at
+            // ~5000 ms is still stale under the old Duration + FailSafeMaxDuration
+            // behavior while leaving 1000 ms of headroom on both expiry edges.
+            options.Duration = TimeSpan.FromMilliseconds(2000);
+            options.FailSafeMaxDuration = TimeSpan.FromMilliseconds(4000);
         });
         var service = provider.GetRequiredService<IPasswordScreeningService>();
 
         PasswordScreeningResult first = await service.ScreenAsync(new PasswordScreeningContext(Password));
-        await Task.Delay(TimeSpan.FromMilliseconds(700));
+        await Task.Delay(TimeSpan.FromMilliseconds(3000));
         PasswordScreeningResult second = await service.ScreenAsync(new PasswordScreeningContext(Password));
-        await Task.Delay(TimeSpan.FromMilliseconds(500));
+        await Task.Delay(TimeSpan.FromMilliseconds(2000));
         PasswordScreeningResult third = await service.ScreenAsync(new PasswordScreeningContext(Password));
 
         Assert.Equal(PasswordScreeningStatus.Breached, first.Status);

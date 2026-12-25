@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Collections.Frozen;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -6,9 +7,9 @@ namespace BreachScreening.Password.Blacklist.Internal;
 
 internal static class BlacklistPasswordHashBuilder
 {
-    private static readonly HashSet<UInt128> EmbeddedHashes = LoadEmbeddedHashes();
+    private static readonly FrozenSet<UInt128> EmbeddedHashes = LoadEmbeddedHashes();
 
-    public static HashSet<UInt128> Create(string[] passwords)
+    public static FrozenSet<UInt128> Create(string[] passwords)
     {
         if (passwords.Length == 0)
         {
@@ -25,7 +26,7 @@ internal static class BlacklistPasswordHashBuilder
             }
         }
 
-        return hashes;
+        return hashes.ToFrozenSet();
     }
 
     public static UInt128 ComputeHash(string password)
@@ -51,7 +52,7 @@ internal static class BlacklistPasswordHashBuilder
         }
     }
 
-    private static HashSet<UInt128> LoadEmbeddedHashes()
+    private static FrozenSet<UInt128> LoadEmbeddedHashes()
     {
         byte[] bytes = Convert.FromBase64String(EmbeddedCommonPasswordHashes.HashesBase64);
         var hashes = new HashSet<UInt128>(bytes.Length / 16);
@@ -60,6 +61,6 @@ internal static class BlacklistPasswordHashBuilder
             hashes.Add(BinaryPrimitives.ReadUInt128BigEndian(bytes.AsSpan(offset, 16)));
         }
 
-        return hashes;
+        return hashes.ToFrozenSet();
     }
 }

@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text;
 using BreachScreening.Password;
 using BreachScreening.Password.Hibp;
 using Microsoft.Extensions.DependencyInjection;
@@ -14,6 +15,69 @@ namespace BreachScreening.Password.Hibp.Tests.Integration;
 public sealed class ResiliencePipelineIntegrationTests
 {
     private const string Password = "password";
+    private const string Sha1Suffix = "1E4C9B93F3F0682250B6CF8331B7EE68FD8";
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ScreenAsync_ConsumesTokenPerAttempt_WhenStandardResilienceRetries(
+        bool registerResilienceBeforeScreening)
+    {
+        var sequence = new Queue<Func<HttpResponseMessage>>(
+            [
+                () => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable),
+                () => Ok($"{Sha1Suffix}:1"),
+                () => Ok($"{Sha1Suffix}:1")
+            ]);
+        var handler = new StubHttpMessageHandler(
+            (_, _) => Task.FromResult(sequence.Dequeue()()));
+        var services = new ServiceCollection();
+        if (registerResilienceBeforeScreening)
+        {
+            ConfigureResilience();
+        }
+
+        services
+            .AddHibpPasswordScreening(options =>
+            {
+                options.BaseAddress = new Uri("https://api.pwnedpasswords.com/");
+                options.UserAgent = "BreachScreening.Tests/1.0";
+                options.RateLimiting.TokenLimit = 2;
+                options.RateLimiting.TokensPerPeriod = 1;
+                options.RateLimiting.ReplenishmentPeriod = TimeSpan.FromMinutes(1);
+                options.RateLimiting.QueueLimit = 0;
+            })
+            .ConfigurePrimaryHttpMessageHandler(() => handler);
+        if (!registerResilienceBeforeScreening)
+        {
+            ConfigureResilience();
+        }
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        var service = provider.GetRequiredService<IPasswordScreeningService>();
+
+        PasswordScreeningResult first = await service.ScreenAsync(
+            new PasswordScreeningContext(Password));
+        PasswordScreeningResult second = await service.ScreenAsync(
+            new PasswordScreeningContext(Password));
+
+        Assert.Equal(PasswordScreeningStatus.Breached, first.Status);
+        Assert.Equal(PasswordScreeningStatus.NotVerified, second.Status);
+        Assert.Equal(PasswordScreeningFailureReasons.RateLimited, second.FailureReason);
+        Assert.Equal(2, handler.CallCount);
+
+        void ConfigureResilience()
+        {
+            services
+                .AddHttpClient(HibpPasswordScreeningServiceCollectionExtensions.HttpClientName)
+                .AddStandardResilienceHandler(options =>
+                {
+                    options.Retry.MaxRetryAttempts = 1;
+                    options.Retry.Delay = TimeSpan.Zero;
+                    options.Retry.BackoffType = DelayBackoffType.Constant;
+                });
+        }
+    }
 
     [Fact]
     public async Task ScreenAsync_ReturnsTimeout_WhenHostResilienceTimeoutRejectsRequest()
@@ -137,6 +201,12 @@ public sealed class ResiliencePipelineIntegrationTests
         _ => null
     };
 
+    private static HttpResponseMessage Ok(string body) =>
+        new(HttpStatusCode.OK)
+        {
+            Content = new StringContent(body, Encoding.UTF8)
+        };
+
     private static ServiceProvider CreateProvider(
         HttpMessageHandler handler,
         Action<HibpPasswordScreeningOptions>? configureOptions = null,
@@ -161,6 +231,7 @@ public sealed class ResiliencePipelineIntegrationTests
     private sealed class StubHttpMessageHandler : HttpMessageHandler
     {
         private readonly Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> _send;
+        private int _callCount;
 
         public StubHttpMessageHandler(
             Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send)
@@ -168,9 +239,14 @@ public sealed class ResiliencePipelineIntegrationTests
             _send = send;
         }
 
+        public int CallCount => Volatile.Read(ref _callCount);
+
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
-            CancellationToken cancellationToken) =>
-            _send(request, cancellationToken);
+            CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref _callCount);
+            return _send(request, cancellationToken);
+        }
     }
 }

@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using Microsoft.Extensions.Options;
 
 namespace BreachScreening.Password.Blacklist.Internal;
@@ -9,7 +10,7 @@ internal sealed class BlacklistPasswordScreeningProvider : IPasswordScreeningPro
     private static readonly PasswordScreeningResult BlacklistedResult =
         PasswordScreeningResult.Breached(BlacklistOccurrences);
 
-    private readonly HashSet<UInt128> _hashes;
+    private readonly FrozenSet<UInt128> _hashes;
 
     public int Order => PasswordScreeningProviderOrders.First;
 

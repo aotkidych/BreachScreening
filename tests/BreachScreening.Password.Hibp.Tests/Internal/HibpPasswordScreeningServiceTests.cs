@@ -430,26 +430,33 @@ public sealed class HibpPasswordScreeningServiceTests
     }
 
     [Theory]
-    [InlineData("http")]
-    [InlineData("io")]
-    [InlineData("invalid_data")]
-    [InlineData("timeout")]
+    [InlineData("http", false)]
+    [InlineData("io", false)]
+    [InlineData("invalid_data", false)]
+    [InlineData("timeout", false)]
+    [InlineData("http", true)]
+    [InlineData("io", true)]
+    [InlineData("invalid_data", true)]
+    [InlineData("timeout", true)]
     public async Task ScreenAsync_PropagatesCallerCancellation_WhenTransportThrowsAfterCancellation(
-        string exceptionKind)
+        string exceptionKind,
+        bool failDuringBodyRead)
     {
         var logger = new RecordingLogger<HibpPasswordScreeningService>();
         using var cts = new CancellationTokenSource();
-        Exception failure = exceptionKind switch
-        {
-            "http" => new HttpRequestException("transport failed"),
-            "io" => new IOException("transport failed"),
-            "invalid_data" => new InvalidDataException("transport failed"),
-            _ => new TimeoutException("transport timed out")
-        };
+        Exception failure = CreateFailure(exceptionKind);
         var handler = new RecordingHandler((_, _) =>
         {
-            cts.Cancel();
-            return Task.FromException<HttpResponseMessage>(failure);
+            if (!failDuringBodyRead)
+            {
+                cts.Cancel();
+                return Task.FromException<HttpResponseMessage>(failure);
+            }
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StreamContent(new CancelingFailureReadStream(cts, failure))
+            });
         });
         using var httpClient = new HttpClient(handler);
         using var metrics = new HibpPasswordScreeningMetrics();
@@ -459,12 +466,22 @@ public sealed class HibpPasswordScreeningServiceTests
             metrics,
             logger);
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            service.ScreenAsync(new PasswordScreeningContext(Password), cts.Token));
+        OperationCanceledException exception =
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                service.ScreenAsync(new PasswordScreeningContext(Password), cts.Token));
 
+        Assert.Equal(cts.Token, exception.CancellationToken);
         LogEntry entry = Assert.Single(logger.Entries);
         Assert.Equal(LogLevel.Debug, entry.Level);
         Assert.Equal("HIBP screening was canceled by the caller.", entry.Message);
+
+        static Exception CreateFailure(string exceptionKind) => exceptionKind switch
+        {
+            "http" => new HttpRequestException("transport failed"),
+            "io" => new IOException("transport failed"),
+            "invalid_data" => new InvalidDataException("transport failed"),
+            _ => new TimeoutException("transport timed out")
+        };
     }
 
     [Fact]
@@ -662,5 +679,58 @@ public sealed class HibpPasswordScreeningServiceTests
 
         public override void Write(byte[] buffer, int offset, int count) =>
             throw new NotSupportedException();
+    }
+
+    private sealed class CancelingFailureReadStream(
+        CancellationTokenSource cts,
+        Exception failure) : Stream
+    {
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush()
+        {
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) =>
+            throw CancelAndGetFailure();
+
+        public override Task<int> ReadAsync(
+            byte[] buffer,
+            int offset,
+            int count,
+            CancellationToken cancellationToken) =>
+            Task.FromException<int>(CancelAndGetFailure());
+
+        public override ValueTask<int> ReadAsync(
+            Memory<byte> buffer,
+            CancellationToken cancellationToken = default) =>
+            ValueTask.FromException<int>(CancelAndGetFailure());
+
+        public override long Seek(long offset, SeekOrigin origin) =>
+            throw new NotSupportedException();
+
+        public override void SetLength(long value) =>
+            throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) =>
+            throw new NotSupportedException();
+
+        private Exception CancelAndGetFailure()
+        {
+            cts.Cancel();
+            return failure;
+        }
     }
 }

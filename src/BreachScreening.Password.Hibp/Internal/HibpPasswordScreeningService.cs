@@ -114,10 +114,17 @@ internal sealed class HibpPasswordScreeningService : IPasswordScreeningProvider
                 _options.Timeout);
             result = PasswordScreeningResult.NotVerified(PasswordScreeningFailureReasons.Timeout);
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
         {
             _logger.LogDebug("HIBP screening was canceled by the caller.");
-            throw;
+            if (ex.CancellationToken == cancellationToken)
+            {
+                throw;
+            }
+
+            // HttpClient uses the linked request token for its cancellation exception; surface
+            // the caller's token so callers can match the cancellation they requested.
+            throw new OperationCanceledException(ex.Message, ex, cancellationToken);
         }
         catch (Exception ex) when (cancellationToken.IsCancellationRequested
             && ex is HttpRequestException or IOException or InvalidDataException or TimeoutException)
