@@ -355,6 +355,47 @@ public sealed class CachingHibpPrefixRangeHandlerTests
         Assert.Equal("Alpha:1", Encoding.UTF8.GetString(entry.Body));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SendAsync_ServesCachedBody_WhenResponseBodyReadFailsMidStream(
+        bool throwHttpRequestException)
+    {
+        var services = new ServiceCollection();
+        services.AddHibpRangeCache(options =>
+        {
+            options.Duration = TimeSpan.FromMilliseconds(50);
+            options.FailSafeMaxDuration = TimeSpan.FromMinutes(1);
+        });
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        var cacheProvider = provider.GetRequiredService<IFusionCacheProvider>();
+        Exception failure = throwHttpRequestException
+            ? new HttpRequestException("connection reset")
+            : new IOException("connection reset");
+        var inner = new StubHttpMessageHandler((index, _) => index == 0
+            ? OkWithConditionalMetadata("Alpha:1", "\"etag-a\"")
+            : new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StreamContent(new FailingReadStream(failure))
+            });
+        var handler = new CachingHibpPrefixRangeHandler(cacheProvider)
+        {
+            InnerHandler = inner
+        };
+        using var client = new HttpClient(handler);
+        var uri = new Uri("https://example.com/range/ABCDE");
+
+        string firstBody = await SendAsync(client, uri, addPadding: false);
+        await Task.Delay(TimeSpan.FromMilliseconds(200));
+        string secondBody = await SendAsync(client, uri, addPadding: false);
+
+        Assert.Equal("Alpha:1", firstBody);
+        Assert.Equal("Alpha:1", secondBody);
+        Assert.Equal(2, inner.CallCount);
+        Assert.Null(inner.IfNoneMatches[0]);
+        Assert.Equal("\"etag-a\"", inner.IfNoneMatches[1]);
+    }
+
     [Fact]
     public async Task SendAsync_PropagatesHttpRequestException_WhenCancellationRequestedDuringRequest()
     {
@@ -449,6 +490,45 @@ public sealed class CachingHibpPrefixRangeHandlerTests
             {
                 Content = new ByteArrayContent(
                     new byte[CachingHibpPrefixRangeHandler.MaxResponseBodyBytes + 1])
+            });
+        var handler = new CachingHibpPrefixRangeHandler(cacheProvider)
+        {
+            InnerHandler = inner
+        };
+        using var client = new HttpClient(handler);
+        var uri = new Uri("https://example.com/range/ABCDE");
+
+        string firstBody = await SendAsync(client, uri, addPadding: false);
+        await Task.Delay(TimeSpan.FromMilliseconds(200));
+        await Assert.ThrowsAsync<HttpRequestException>(
+            () => SendAsync(client, uri, addPadding: false));
+
+        Assert.Equal("Alpha:1", firstBody);
+        Assert.Equal(2, inner.CallCount);
+        HibpRangeCacheEntry? entry = await cache.GetOrDefaultAsync<HibpRangeCacheEntry?>(
+            $"{HibpRangeCacheOptions.DefaultKeyPrefix}{uri.AbsoluteUri}|false",
+            defaultValue: null);
+        Assert.NotNull(entry);
+        Assert.Equal("Alpha:1", Encoding.UTF8.GetString(entry.Body));
+    }
+
+    [Fact]
+    public async Task SendAsync_PropagatesHttpRequestException_WhenStreamedBodyExceedsMaximumSizeWithCachedEntry()
+    {
+        var services = new ServiceCollection();
+        services.AddHibpRangeCache(options =>
+        {
+            options.Duration = TimeSpan.FromMilliseconds(50);
+            options.FailSafeMaxDuration = TimeSpan.FromMinutes(1);
+        });
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        var cacheProvider = provider.GetRequiredService<IFusionCacheProvider>();
+        var cache = cacheProvider.GetCache(HibpRangeCacheOptions.CacheName);
+        var inner = new StubHttpMessageHandler((index, _) => index == 0
+            ? OkWithConditionalMetadata("Alpha:1", "\"etag-a\"")
+            : new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new UnknownLengthOversizedContent()
             });
         var handler = new CachingHibpPrefixRangeHandler(cacheProvider)
         {

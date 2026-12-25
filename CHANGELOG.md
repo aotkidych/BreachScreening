@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Documented why the HIBP range cache stores prefix-range responses, including the k-anonymity and privacy/security reasons.
 - Renamed internal cache handler types to `CachingHibpPrefixRangeHandler` and `CachingHibpPrefixRangeHandlerOrderingFilter` to reflect prefix-range caching.
 
+### Fixed
+
+- HIBP range cache stale fallback now also covers transport `HttpRequestException`/`IOException` failures while reading a refreshed response body after headers are received, instead of returning `Unavailable` when a valid retained cached body exists.
+
 ## [1.0.0-preview.3] - 2026-12-24
 
 ### Changed

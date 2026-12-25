@@ -38,7 +38,7 @@ Registration order relative to `AddHibpPasswordScreening` does not matter; the c
 - Fresh entries are served directly from memory for `Duration` without an outbound HIBP request, whether or not they contain `ETag` / `Last-Modified`.
 - Once stale, entries with `ETag` / `Last-Modified` are revalidated with conditional requests (`If-None-Match` / `If-Modified-Since`); a `304 Not Modified` reuses the cached body and restarts the freshness and fail-safe windows.
 - Stale entries without conditional metadata are refetched with an unconditional GET.
-- Entries are retained up to `FailSafeMaxDuration`; a retained stale body is served only when the transport throws `HttpRequestException`, and the entry is left untouched for the next retry.
+- Entries are retained up to `FailSafeMaxDuration`; a retained stale body is served when the transport throws `HttpRequestException` or `IOException` (including while reading the response body after headers are received), and the entry is left untouched for the next retry.
 
 Defaults: `MaxEntries = 1024` target retained entries, `Duration = 72` hours, `FailSafeMaxDuration = 7` days, `CompressionEnabled = true`, and `CompressionLevel = CompressionLevel.Optimal`. The dedicated `MemoryCache` adds compaction headroom (`SizeLimit = ceil(MaxEntries / 0.95)`) so its default 5% compaction watermark stays at or above `MaxEntries`.
 

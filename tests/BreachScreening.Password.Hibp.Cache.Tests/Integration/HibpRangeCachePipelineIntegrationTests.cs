@@ -220,6 +220,61 @@ public sealed class HibpRangeCachePipelineIntegrationTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StaleCachedBody_IsServedWhenResponseBodyReadFailsMidStream(
+        bool throwHttpRequestException)
+    {
+        using var capture = new MetricsCapture();
+        byte[] rawBody = Encoding.UTF8.GetBytes(
+            string.Concat(Enumerable.Repeat($"{Sha1Suffix}:3\r\n", 500)));
+        Exception failure = throwHttpRequestException
+            ? new HttpRequestException("connection reset")
+            : new IOException("connection reset");
+        var handler = new StubHttpMessageHandler((index, _) => index == 0
+            ? OkWithConditionalMetadata(Encoding.UTF8.GetString(rawBody), "\"etag-v1\"")
+            : new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StreamContent(new FailingReadStream(failure))
+            });
+        await using ServiceProvider provider = CreateProvider(handler, options =>
+        {
+            options.Duration = TimeSpan.FromMilliseconds(50);
+            options.FailSafeMaxDuration = TimeSpan.FromMinutes(1);
+        });
+        var service = provider.GetRequiredService<IPasswordScreeningService>();
+        var cache = provider
+            .GetRequiredService<IFusionCacheProvider>()
+            .GetCache(HibpRangeCacheOptions.CacheName);
+
+        PasswordScreeningResult first = await service.ScreenAsync(
+            new PasswordScreeningContext(Password));
+        await Task.Delay(TimeSpan.FromMilliseconds(200));
+        PasswordScreeningResult second = await service.ScreenAsync(
+            new PasswordScreeningContext(Password));
+
+        Assert.Equal(PasswordScreeningStatus.Breached, first.Status);
+        Assert.Equal(PasswordScreeningStatus.Breached, second.Status);
+        Assert.Equal(3, second.Occurrences);
+        Assert.Equal(2, handler.CallCount);
+        Assert.Null(handler.IfNoneMatches[0]);
+        Assert.Equal("\"etag-v1\"", handler.IfNoneMatches[1]);
+        Assert.Equal(["miss", "stale"], GetCacheOutcomes(capture));
+
+        var bytesSaved = Assert.Single(
+            capture.LongMeasurements,
+            measurement => measurement.Name == "hibp_range_cache.bytes_saved");
+        Assert.Equal(rawBody.Length, bytesSaved.Value);
+
+        HibpRangeCacheEntry? entry = await cache.GetOrDefaultAsync<HibpRangeCacheEntry?>(
+            CacheKey,
+            defaultValue: null);
+        Assert.NotNull(entry);
+        Assert.True(HibpRangeCacheCompression.IsCompressed(entry.Body));
+        Assert.Equal(rawBody, HibpRangeCacheCompression.Decompress(entry.Body));
+    }
+
+    [Theory]
     [InlineData(false, CompressionLevel.Optimal)]
     [InlineData(true, CompressionLevel.NoCompression)]
     public async Task CompressionDisabledOrNoCompression_StoresRawBodyForNewEntries(

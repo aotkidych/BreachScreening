@@ -79,22 +79,7 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
             {
                 long originalLength = HibpRangeCacheCompression.GetOriginalLength(fresh.Body);
                 _metrics?.Record(HibpRangeCacheOutcome.Hit, originalLength);
-                HttpContent content;
-                if (HibpRangeCacheCompression.IsCompressed(fresh.Body))
-                {
-                    var compressedStream = new MemoryStream(fresh.Body, writable: false);
-                    content = new StreamContent(
-                        new GZipStream(compressedStream, CompressionMode.Decompress));
-                }
-                else
-                {
-                    content = new ByteArrayContent(fresh.Body);
-                }
-
-                return new(HttpStatusCode.OK)
-                {
-                    Content = content
-                };
+                return CreateCachedOkResponse(fresh.Body);
             }
         }
 
@@ -124,27 +109,7 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
             // HIBP is unreachable but a cached range exists for this key: serve it
             // instead of failing the screening. The entry is left untouched, so the
             // next request still tries to fetch or revalidate.
-            _logger?.LogWarning(
-                ex,
-                "HIBP range request failed; serving the stale cached response.");
-            long originalLength = HibpRangeCacheCompression.GetOriginalLength(cached.Body);
-            _metrics?.Record(HibpRangeCacheOutcome.Stale, originalLength);
-            HttpContent content;
-            if (HibpRangeCacheCompression.IsCompressed(cached.Body))
-            {
-                var compressedStream = new MemoryStream(cached.Body, writable: false);
-                content = new StreamContent(
-                    new GZipStream(compressedStream, CompressionMode.Decompress));
-            }
-            else
-            {
-                content = new ByteArrayContent(cached.Body);
-            }
-
-            return new(HttpStatusCode.OK)
-            {
-                Content = content
-            };
+            return ServeStaleResponse(cached, ex);
         }
 
         if (response.StatusCode == HttpStatusCode.NotModified)
@@ -172,22 +137,7 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
 
             long originalLength = HibpRangeCacheCompression.GetOriginalLength(cached.Body);
             _metrics?.Record(HibpRangeCacheOutcome.Revalidated, originalLength);
-            HttpContent content;
-            if (HibpRangeCacheCompression.IsCompressed(cached.Body))
-            {
-                var compressedStream = new MemoryStream(cached.Body, writable: false);
-                content = new StreamContent(
-                    new GZipStream(compressedStream, CompressionMode.Decompress));
-            }
-            else
-            {
-                content = new ByteArrayContent(cached.Body);
-            }
-
-            return new(HttpStatusCode.OK)
-            {
-                Content = content
-            };
+            return CreateCachedOkResponse(cached.Body);
         }
 
         if (!response.IsSuccessStatusCode)
@@ -196,6 +146,7 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
             return response;
         }
 
+        var responseTooLarge = false;
         try
         {
             string? responseEtag = response.Headers.ETag?.ToString();
@@ -203,16 +154,18 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
 
             if (response.Content.Headers.ContentLength is > MaxResponseBodyBytes)
             {
+                responseTooLarge = true;
                 throw new HttpRequestException(
                     $"The HIBP range response exceeded the maximum supported size of {MaxResponseBodyBytes} bytes.");
             }
 
             byte[] body;
-            await using (Stream contentStream = await response.Content
-                .ReadAsStreamAsync(cancellationToken)
-                .ConfigureAwait(false))
-            using (var buffer = new MemoryStream())
+            try
             {
+                await using Stream contentStream = await response.Content
+                    .ReadAsStreamAsync(cancellationToken)
+                    .ConfigureAwait(false);
+                using var buffer = new MemoryStream();
                 byte[] chunk = new byte[16 * 1024];
 
                 int total = 0;
@@ -224,6 +177,7 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
                     total += read;
                     if (total > MaxResponseBodyBytes)
                     {
+                        responseTooLarge = true;
                         throw new HttpRequestException(
                             $"The HIBP range response exceeded the maximum supported size of {MaxResponseBodyBytes} bytes.");
                     }
@@ -232,6 +186,15 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
                 }
 
                 body = buffer.ToArray();
+            }
+            catch (Exception ex) when (cached is not null
+                && !responseTooLarge
+                && !cancellationToken.IsCancellationRequested
+                && ex is HttpRequestException or IOException)
+            {
+                // The transport failed after response headers were received (for example a
+                // connection reset while reading the body): serve the retained cached body.
+                return ServeStaleResponse(cached, ex);
             }
 
             byte[] storedBody = HibpRangeCacheCompression.Compress(body, _compression);
@@ -262,6 +225,39 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
         {
             response.Dispose();
         }
+    }
+
+    private HttpResponseMessage ServeStaleResponse(
+        HibpRangeCacheEntry cached,
+        Exception exception)
+    {
+        _logger?.LogWarning(
+            exception,
+            "HIBP range request failed; serving the stale cached response.");
+
+        long originalLength = HibpRangeCacheCompression.GetOriginalLength(cached.Body);
+        _metrics?.Record(HibpRangeCacheOutcome.Stale, originalLength);
+        return CreateCachedOkResponse(cached.Body);
+    }
+
+    private static HttpResponseMessage CreateCachedOkResponse(byte[] body)
+    {
+        HttpContent content;
+        if (HibpRangeCacheCompression.IsCompressed(body))
+        {
+            var compressedStream = new MemoryStream(body, writable: false);
+            content = new StreamContent(
+                new GZipStream(compressedStream, CompressionMode.Decompress));
+        }
+        else
+        {
+            content = new ByteArrayContent(body);
+        }
+
+        return new(HttpStatusCode.OK)
+        {
+            Content = content
+        };
     }
 
     private static bool HasConditionalMetadata(HibpRangeCacheEntry entry) =>
