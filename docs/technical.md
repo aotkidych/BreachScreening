@@ -203,7 +203,7 @@ builder.Services.AddHibpPasswordScreening(options =>
 - Miss → `PasswordScreeningResult.NoDecision`, so later providers run.
 - Exact UTF-8, case-sensitive matching without trimming or Unicode normalization; hashes are zeroed after lookup.
 - Uses a public default domain key; the embedded list is derived from SecLists `Pwdb_top-1000.txt` (see the package's `THIRD-PARTY-NOTICES.md`).
-- Additional password-list loading/options are not yet implemented in this initial package version.
+- Additional passwords can be configured via `AddBlacklistPasswordScreening(Action<BlacklistPasswordScreeningOptions>)`; entries must be non-null and at most `PasswordScreeningContext.MaxPasswordLength` characters, empty entries are ignored, and only hashes are retained by the provider. Options are validated by `BlacklistPasswordScreeningOptionsValidator` (`IValidateOptions<BlacklistPasswordScreeningOptions>`) on startup via `ValidateOnStart` and when the provider resolves its options.
 - If used alone, a miss returns `NotBreached`, meaning "not found in the configured local blacklist," not "checked against all known breaches."
 
 ## ASP.NET Core Identity integration

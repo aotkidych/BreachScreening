@@ -1,0 +1,15 @@
+namespace BreachScreening.Password.Blacklist;
+
+/// <summary>
+/// Options for the local common-password blacklist provider.
+/// </summary>
+public sealed class BlacklistPasswordScreeningOptions
+{
+    /// <summary>
+    /// Additional plaintext passwords to block in addition to the embedded common-password list.
+    /// Defaults to an empty sequence. Each entry must be non-null and at most
+    /// <see cref="PasswordScreeningContext.MaxPasswordLength"/> characters; empty entries are ignored.
+    /// Only hashes are retained by the provider.
+    /// </summary>
+    public IEnumerable<string> AdditionalPasswords { get; set; } = Array.Empty<string>();
+}

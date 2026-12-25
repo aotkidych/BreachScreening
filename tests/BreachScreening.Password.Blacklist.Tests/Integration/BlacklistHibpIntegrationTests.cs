@@ -27,6 +27,23 @@ public sealed class BlacklistHibpIntegrationTests
     }
 
     [Fact]
+    public async Task ScreenAsync_BlocksConfiguredAdditionalPassword_WithoutCallingHibp()
+    {
+        var handler = new StubHttpMessageHandler(() => Ok($"{Sha1Suffix}:3"));
+        await using ServiceProvider provider = CreateProvider(
+            handler,
+            options => options.AdditionalPasswords = new[] { SafePassword });
+        IPasswordScreeningService service = provider.GetRequiredService<IPasswordScreeningService>();
+
+        PasswordScreeningResult result = await service.ScreenAsync(
+            new PasswordScreeningContext(SafePassword));
+
+        Assert.Equal(PasswordScreeningStatus.Breached, result.Status);
+        Assert.Equal(1, result.Occurrences);
+        Assert.Equal(0, handler.CallCount);
+    }
+
+    [Fact]
     public async Task ScreenAsync_ContinuesToHibp_WhenPasswordIsNotInBlacklist()
     {
         var handler = new StubHttpMessageHandler(() => Ok($"{Sha1Suffix}:3"));
@@ -56,10 +73,20 @@ public sealed class BlacklistHibpIntegrationTests
         Assert.Equal(1, handler.CallCount);
     }
 
-    private static ServiceProvider CreateProvider(HttpMessageHandler handler)
+    private static ServiceProvider CreateProvider(
+        HttpMessageHandler handler,
+        Action<BlacklistPasswordScreeningOptions>? configureBlacklist = null)
     {
         var services = new ServiceCollection();
-        services.AddBlacklistPasswordScreening();
+        if (configureBlacklist is null)
+        {
+            services.AddBlacklistPasswordScreening();
+        }
+        else
+        {
+            services.AddBlacklistPasswordScreening(configureBlacklist);
+        }
+
         services
             .AddHibpPasswordScreening(options =>
             {

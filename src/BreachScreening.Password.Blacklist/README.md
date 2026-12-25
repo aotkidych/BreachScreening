@@ -16,7 +16,8 @@ dotnet add package BreachScreening.Password.Blacklist
 using BreachScreening.Password.Blacklist;
 using BreachScreening.Password.Hibp;
 
-builder.Services.AddBlacklistPasswordScreening();
+builder.Services.AddBlacklistPasswordScreening(
+    options => options.AdditionalPasswords = new[] { "Your-Company-Name-2026!" });
 builder.Services.AddHibpPasswordScreening(options =>
 {
     options.BaseAddress = new Uri("https://api.pwnedpasswords.com/");
@@ -25,6 +26,8 @@ builder.Services.AddHibpPasswordScreening(options =>
 ```
 
 Register it before HIBP so blocked common passwords short-circuit other providers; blocked passwords skip HIBP, the cache, and outbound rate limiting.
+
+`BlacklistPasswordScreeningOptions.AdditionalPasswords` adds extra plaintext passwords to block alongside the embedded 1,000-entry list. Options are validated at startup and when the provider is resolved; only hashes are retained by the provider. Empty entries are ignored. Call `AddBlacklistPasswordScreening()` when no additional passwords are needed.
 
 ## Embedded list
 

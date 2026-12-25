@@ -1,5 +1,6 @@
 using BreachScreening.Password.Blacklist.Internal;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace BreachScreening.Password.Blacklist.Tests;
 
@@ -123,6 +124,178 @@ public sealed class BlacklistPasswordScreeningTests
 
         Assert.Throws<ArgumentNullException>(
             () => services!.AddBlacklistPasswordScreening());
+    }
+
+    [Fact]
+    public void AddBlacklistPasswordScreening_ThrowsArgumentNullException_WhenConfigureOptionsIsNull()
+    {
+        var services = new ServiceCollection();
+
+        Assert.Throws<ArgumentNullException>(
+            () => services.AddBlacklistPasswordScreening(
+                (Action<BlacklistPasswordScreeningOptions>)null!));
+    }
+
+    [Fact]
+    public void AddBlacklistPasswordScreening_RegistersOptionsValidator_Idempotently()
+    {
+        var services = new ServiceCollection();
+        services.AddBlacklistPasswordScreening();
+        services.AddBlacklistPasswordScreening();
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+
+        Assert.Single(
+            provider.GetServices<IValidateOptions<BlacklistPasswordScreeningOptions>>(),
+            validator => validator is BlacklistPasswordScreeningOptionsValidator);
+    }
+
+    [Fact]
+    public async Task AddBlacklistPasswordScreening_WithConfigureOptions_LoadsConfiguredOptions()
+    {
+        var services = new ServiceCollection();
+        services.AddBlacklistPasswordScreening(options =>
+            options.AdditionalPasswords = new[] { SafePassword });
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        IOptions<BlacklistPasswordScreeningOptions> options =
+            provider.GetRequiredService<IOptions<BlacklistPasswordScreeningOptions>>();
+        provider.GetRequiredService<IStartupValidator>().Validate();
+        IPasswordScreeningService service = provider.GetRequiredService<IPasswordScreeningService>();
+
+        PasswordScreeningResult blocked = await service.ScreenAsync(
+            new PasswordScreeningContext(SafePassword));
+
+        Assert.Equal(new[] { SafePassword }, options.Value.AdditionalPasswords);
+        Assert.Equal(PasswordScreeningStatus.Breached, blocked.Status);
+        Assert.Equal(1, blocked.Occurrences);
+    }
+
+    [Fact]
+    public void AddBlacklistPasswordScreening_ValidatesOptionsOnStart()
+    {
+        var services = new ServiceCollection();
+        services.AddBlacklistPasswordScreening(options =>
+            options.AdditionalPasswords = new string[] { "safe", null! });
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+        IStartupValidator startupValidator = provider.GetRequiredService<IStartupValidator>();
+
+        OptionsValidationException exception = Assert.Throws<OptionsValidationException>(
+            () => startupValidator.Validate());
+        Assert.Contains("Additional passwords must not contain null values", exception.Message);
+    }
+
+    [Fact]
+    public async Task AddBlacklistPasswordScreening_LoadsSeparatelyConfiguredOptions()
+    {
+        var services = new ServiceCollection();
+        services.AddBlacklistPasswordScreening();
+        services.Configure<BlacklistPasswordScreeningOptions>(options =>
+            options.AdditionalPasswords = new[] { SafePassword });
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        IPasswordScreeningService service = provider.GetRequiredService<IPasswordScreeningService>();
+
+        PasswordScreeningResult blocked = await service.ScreenAsync(
+            new PasswordScreeningContext(SafePassword));
+
+        Assert.Equal(PasswordScreeningStatus.Breached, blocked.Status);
+        Assert.Equal(1, blocked.Occurrences);
+    }
+
+    [Fact]
+    public async Task AddBlacklistPasswordScreening_AdditionalPasswords_MatchExactCaseAndWhitespace()
+    {
+        const string mixedCase = "MiXeD-Case-Password-2026!";
+        var services = new ServiceCollection();
+        services.AddBlacklistPasswordScreening(options =>
+            options.AdditionalPasswords = new[] { mixedCase });
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        IPasswordScreeningService service = provider.GetRequiredService<IPasswordScreeningService>();
+
+        PasswordScreeningResult exact = await service.ScreenAsync(
+            new PasswordScreeningContext(mixedCase));
+        PasswordScreeningResult lowercase = await service.ScreenAsync(
+            new PasswordScreeningContext("mixed-case-password-2026!"));
+        PasswordScreeningResult trimmed = await service.ScreenAsync(
+            new PasswordScreeningContext($" {mixedCase} "));
+
+        Assert.Equal(PasswordScreeningStatus.Breached, exact.Status);
+        Assert.Equal(1, exact.Occurrences);
+        Assert.Same(PasswordScreeningResult.NotBreached, lowercase);
+        Assert.Same(PasswordScreeningResult.NotBreached, trimmed);
+    }
+
+    [Fact]
+    public async Task AddBlacklistPasswordScreening_WithAdditionalPasswords_BlocksListedAndEmbeddedPasswords()
+    {
+        var services = new ServiceCollection();
+        services.AddBlacklistPasswordScreening(
+            options => options.AdditionalPasswords = new[] { SafePassword, "" });
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        IOptions<BlacklistPasswordScreeningOptions> options =
+            provider.GetRequiredService<IOptions<BlacklistPasswordScreeningOptions>>();
+        IPasswordScreeningService service = provider.GetRequiredService<IPasswordScreeningService>();
+
+        PasswordScreeningResult additional = await service.ScreenAsync(
+            new PasswordScreeningContext(SafePassword));
+        PasswordScreeningResult embedded = await service.ScreenAsync(
+            new PasswordScreeningContext("password"));
+        PasswordScreeningResult unknown = await service.ScreenAsync(
+            new PasswordScreeningContext("Another-Safe-Password-2026!"));
+
+        Assert.Equal(new[] { SafePassword, "" }, options.Value.AdditionalPasswords);
+        Assert.Equal(PasswordScreeningStatus.Breached, additional.Status);
+        Assert.Equal(1, additional.Occurrences);
+        Assert.Equal(PasswordScreeningStatus.Breached, embedded.Status);
+        Assert.Equal(1, embedded.Occurrences);
+        Assert.Same(PasswordScreeningResult.NotBreached, unknown);
+    }
+
+    [Fact]
+    public async Task AddBlacklistPasswordScreening_WithAdditionalPasswords_ContinuesToLaterProvider_OnMiss()
+    {
+        var fallback = new StubProvider(PasswordScreeningResult.Breached(7));
+        var services = new ServiceCollection();
+        services.AddBlacklistPasswordScreening(
+            options => options.AdditionalPasswords = new[] { SafePassword });
+        services.AddSingleton<IPasswordScreeningProvider>(fallback);
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        IPasswordScreeningService service = provider.GetRequiredService<IPasswordScreeningService>();
+
+        PasswordScreeningResult listed = await service.ScreenAsync(
+            new PasswordScreeningContext(SafePassword));
+        Assert.Equal(PasswordScreeningStatus.Breached, listed.Status);
+        Assert.Equal(1, listed.Occurrences);
+        Assert.Equal(0, fallback.CallCount);
+
+        PasswordScreeningResult unlisted = await service.ScreenAsync(
+            new PasswordScreeningContext("Another-Safe-Password-2026!"));
+        Assert.Equal(PasswordScreeningStatus.Breached, unlisted.Status);
+        Assert.Equal(7, unlisted.Occurrences);
+        Assert.Equal(1, fallback.CallCount);
+    }
+
+    [Fact]
+    public void AddBlacklistPasswordScreening_ValidatesTooLongAdditionalPasswordOnStart()
+    {
+        var services = new ServiceCollection();
+        services.AddBlacklistPasswordScreening(options =>
+            options.AdditionalPasswords = new[]
+            {
+                new string('a', PasswordScreeningContext.MaxPasswordLength + 1)
+            });
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+        IStartupValidator startupValidator = provider.GetRequiredService<IStartupValidator>();
+
+        OptionsValidationException exception = Assert.Throws<OptionsValidationException>(
+            () => startupValidator.Validate());
+        Assert.Contains("exceeds the maximum supported length", exception.Message);
     }
 
     private sealed class StubProvider(PasswordScreeningResult result) : IPasswordScreeningProvider

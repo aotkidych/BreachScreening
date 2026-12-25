@@ -1,5 +1,4 @@
-using System.Security.Cryptography;
-using System.Text;
+using Microsoft.Extensions.Options;
 
 namespace BreachScreening.Password.Blacklist.Internal;
 
@@ -7,15 +6,34 @@ internal sealed class BlacklistPasswordScreeningProvider : IPasswordScreeningPro
 {
     private const int BlacklistOccurrences = 1;
 
-    private static readonly byte[] DefaultHmacKey =
-        Encoding.UTF8.GetBytes("BreachScreening.Password.Blacklist.DefaultHmacKey.v1");
-
-    private static readonly HashSet<string> Hashes = new(
-        EmbeddedCommonPasswordHashes.HmacSha256Hex,
-        StringComparer.Ordinal);
-
     private static readonly PasswordScreeningResult BlacklistedResult =
         PasswordScreeningResult.Breached(BlacklistOccurrences);
+
+    private readonly HashSet<string> _hashes;
+
+    internal BlacklistPasswordScreeningProvider()
+        : this(new BlacklistPasswordScreeningOptions())
+    {
+    }
+
+    public BlacklistPasswordScreeningProvider(IOptions<BlacklistPasswordScreeningOptions> options)
+        : this(GetOptions(options))
+    {
+    }
+
+    private BlacklistPasswordScreeningProvider(BlacklistPasswordScreeningOptions options)
+    {
+        BlacklistPasswordScreeningOptionsValidator.Validate(options);
+        string[] passwords = options.AdditionalPasswords.ToArray();
+        _hashes = BlacklistPasswordHashSet.Create(passwords);
+    }
+
+    private static BlacklistPasswordScreeningOptions GetOptions(
+        IOptions<BlacklistPasswordScreeningOptions> options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        return options.Value;
+    }
 
     public Task<PasswordScreeningResult> ScreenAsync(
         PasswordScreeningContext context,
@@ -24,30 +42,10 @@ internal sealed class BlacklistPasswordScreeningProvider : IPasswordScreeningPro
         ArgumentNullException.ThrowIfNull(context);
         cancellationToken.ThrowIfCancellationRequested();
 
-        byte[] hash = ComputeHash(context.Password);
-        try
-        {
-            PasswordScreeningResult result = Hashes.Contains(Convert.ToHexString(hash))
-                ? BlacklistedResult
-                : PasswordScreeningResult.NoDecision;
-            return Task.FromResult(result);
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(hash);
-        }
-    }
-
-    private static byte[] ComputeHash(string password)
-    {
-        byte[] passwordBytes = Encoding.UTF8.GetBytes(password);
-        try
-        {
-            return HMACSHA256.HashData(DefaultHmacKey, passwordBytes);
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(passwordBytes);
-        }
+        PasswordScreeningResult result = _hashes.Contains(
+                BlacklistPasswordHashSet.ComputeHashHex(context.Password))
+            ? BlacklistedResult
+            : PasswordScreeningResult.NoDecision;
+        return Task.FromResult(result);
     }
 }
