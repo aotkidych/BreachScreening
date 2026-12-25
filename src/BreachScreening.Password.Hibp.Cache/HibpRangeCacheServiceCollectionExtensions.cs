@@ -81,8 +81,9 @@ public static class HibpRangeCacheServiceCollectionExtensions
                 options.DefaultEntryOptions.Duration = cacheOptions.Duration;
                 options.DefaultEntryOptions.Size = 1;
 
-                // Keep logically expired entries retained longer and readable, so the handler
-                // can explicitly serve the cached body when HIBP is unreachable.
+                // Keep logically expired entries retained until the total FailSafeMaxDuration
+                // lifetime from write/revalidation elapses, so the handler can explicitly serve
+                // the cached body when HIBP is unreachable.
                 options.DefaultEntryOptions.IsFailSafeEnabled = true;
                 options.DefaultEntryOptions.FailSafeMaxDuration = cacheOptions.FailSafeMaxDuration;
                 options.DefaultEntryOptions.AllowStaleOnReadOnly = true;

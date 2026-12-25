@@ -50,8 +50,13 @@ public sealed class HibpRangeCacheOptions
     public TimeSpan Duration { get; set; } = TimeSpan.FromHours(72);
 
     /// <summary>
-    /// How long expired entries are retained so they can still be served if HIBP is unreachable.
-    /// Defaults to 7 days. Must be greater than or equal to <see cref="Duration"/>.
+    /// Maximum total cache lifetime of an entry from its last write or successful revalidation
+    /// when fail-safe is enabled. <see cref="Duration"/> marks when the entry becomes stale;
+    /// stale fallback can still serve the entry until this total lifetime elapses.
+    /// Defaults to 7 days. Must be greater than or equal to <see cref="Duration"/>; setting it
+    /// equal to <see cref="Duration"/> leaves no stale-fallback window. With the defaults
+    /// (72-hour freshness and 7-day total lifetime), stale fallback is available for roughly
+    /// 4 days after an entry becomes stale.
     /// </summary>
     public TimeSpan FailSafeMaxDuration { get; set; } = TimeSpan.FromDays(7);
 

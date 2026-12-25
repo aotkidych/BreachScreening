@@ -35,7 +35,7 @@ var result = await screeningService.ScreenAsync(
 - `PrefixLength` — `5` by default.
 - `AddPadding` — `true` by default.
 - `Timeout` — per-request timeout, `5` seconds by default.
-- `RateLimiting` — enabled by default with a token bucket; fresh cache hits do not consume tokens.
+- `RateLimiting` — enabled by default with a token bucket; each outbound attempt (including retries) consumes a token, while fresh cache hits consume none.
 - `ExceptionFailureReasonMapper` — optionally map host HTTP resilience exceptions to `NotVerified` reasons.
 
 ## Features

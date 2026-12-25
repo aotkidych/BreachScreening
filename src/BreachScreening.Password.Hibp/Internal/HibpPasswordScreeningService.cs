@@ -119,6 +119,12 @@ internal sealed class HibpPasswordScreeningService : IPasswordScreeningProvider
             _logger.LogDebug("HIBP screening was canceled by the caller.");
             throw;
         }
+        catch (Exception ex) when (cancellationToken.IsCancellationRequested
+            && ex is HttpRequestException or IOException or InvalidDataException or TimeoutException)
+        {
+            _logger.LogDebug("HIBP screening was canceled by the caller.");
+            throw new OperationCanceledException(cancellationToken);
+        }
         catch (HttpRequestException ex)
         {
             _logger.LogWarning(ex, "HIBP screening request failed.");

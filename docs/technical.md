@@ -1,6 +1,6 @@
 # BreachScreening
 
-BreachScreening is a .NET library for checking whether passwords appear in known data breaches. It provides a provider-agnostic core contract, an internal HIBP Pwned Passwords provider using k-anonymity, and an ASP.NET Core Identity `IPasswordValidator<TUser>` integration.
+BreachScreening is a .NET library for checking whether passwords appear in known data breaches. It provides a provider-agnostic core contract, the HIBP Pwned Passwords provider package using k-anonymity, and an ASP.NET Core Identity `IPasswordValidator<TUser>` integration.
 
 The HIBP provider uses the [Have I Been Pwned Pwned Passwords API](https://haveibeenpwned.com/API/v3#PwnedPasswords). Password breach data is provided by [Have I Been Pwned](https://haveibeenpwned.com/); this project is not affiliated with or endorsed by Have I Been Pwned.
 
@@ -8,7 +8,7 @@ The HIBP provider uses the [Have I Been Pwned Pwned Passwords API](https://havei
 
 ![K-anonymity password screening flow](k-anonymity.svg)
 
-BreachScreening hashes the password locally, sends only the five-character SHA-1 prefix to the HIBP range API, and compares the returned suffixes locally. The password and full hash never leave the application.
+By default, BreachScreening hashes the password locally with SHA-1, sends only the five-character prefix to the HIBP range API, and compares the returned suffixes locally; `HashAlgorithm` (for example NTLM mode) and `PrefixLength` are configurable. The password and full hash never leave the application.
 
 ## Package architecture
 
@@ -44,7 +44,7 @@ options.BaseAddress = new Uri("http://localhost:8080/");
 options.AllowInsecureHttp = true;
 ```
 
-Range responses are read with a 1 MiB cap; a larger response is reported as `NotVerified` with reason `invalid_response`. Lines longer than 128 characters are ignored, which bounds parsing of malformed or hostile payloads.
+Range responses are read with a 1 MiB cap. Without the cache package, a larger response is reported as `NotVerified` with reason `invalid_response`; with `BreachScreening.Password.Hibp.Cache` enabled, the cache handler rejects it with `HttpRequestException`, so the provider reports `NotVerified` with reason `Unavailable` and does not cache it. Lines longer than 128 characters are ignored, which bounds parsing of malformed or hostile payloads.
 
 ```csharp
 services.AddHibpPasswordScreening(options =>
@@ -339,7 +339,7 @@ builder.Services
     });
 ```
 
-Each outbound HIBP request consumes one token. Up to `QueueLimit` requests wait for a token; additional requests are rejected with `429 Too Many Requests`, which the screening service reports as `NotVerified` with failure reason `PasswordScreeningFailureReasons.RateLimited` (`rate_limited`). The limiter is process-wide per application instance. Set `options.RateLimiting.Enabled = false` to disable it.
+Each outbound HIBP attempt consumes one token, including retries triggered by host resilience handlers (the library orders the rate-limiting handler inside those handlers regardless of registration order). Up to `QueueLimit` requests wait for a token; additional requests are rejected with `429 Too Many Requests`, which the screening service reports as `NotVerified` with failure reason `PasswordScreeningFailureReasons.RateLimited` (`rate_limited`). The limiter is process-wide per application instance. Set `options.RateLimiting.Enabled = false` to disable it.
 
 With the defaults, the bucket refills `5` tokens per second, giving a sustained throughput of `5` outbound requests/second (`~300/minute`) plus an initial burst of up to `10` tokens (`~310` requests in a saturated first minute). The `20` queue slots only buffer waiting requests; they do not increase throughput. This is per application instance: fresh cache hits consume no tokens, while retries and cache misses/refetches consume additional tokens.
 
@@ -435,6 +435,8 @@ Keep `DefaultEntryOptions` values such as `Duration`, `FailSafeMaxDuration`, `Ma
 | `CompressionLevel` | `Optimal` | Defined `CompressionLevel` value | — |
 
 Invalid option values fail startup with `OptionsValidationException`.
+
+`FailSafeMaxDuration` is the total cache lifetime from the last write or successful `304` revalidation, not an additional stale TTL on top of `Duration`. With the defaults (`Duration = 72h`, `FailSafeMaxDuration = 7d`), stale fallback is available for roughly 4 days after an entry becomes stale; setting both values equal leaves no stale-fallback window.
 
 `CompressionEnabled` and `CompressionLevel` apply only to new cache writes. Reads always detect gzip magic and decompress, so existing compressed entries remain readable after compression is disabled or the level is changed; raw, gzip-compressed, and mixed-level entries can coexist. `CompressionLevel.NoCompression` disables compression for new writes, and a response that does not shrink is stored raw. Changing or disabling compression does not rewrite existing entries: they keep their current encoding until replaced by a fresh `200`, evicted, or expired (`304 Not Modified` re-saves the existing entry unchanged). Changing levels only affects size and CPU of new writes; `Fastest` stores larger bodies, and `SmallestSize` is not guaranteed smaller than `Optimal` for every payload.
 
@@ -534,7 +536,7 @@ Add roughly `0.5–1 MB` of metadata at the default `1024` entries (about `0.5�
 
 The cache package adds a caching `DelegatingHandler` to the named HIBP `HttpClient` (`HibpPasswordScreeningServiceCollectionExtensions.HttpClientName`). The handler caches successful range responses keyed by request URI and the `Add-Padding` header. Compressible HIBP range responses are stored as standard gzip bytes when compression is enabled (the default) and smaller; tiny, incompressible, legacy, and compression-disabled writes remain raw bytes. Reads always detect gzip magic, so raw, gzip, and mixed-level entries coexist. On a cache hit the handler decompresses the payload and returns the raw response text to the provider. `ETag` / `Last-Modified` are optional HTTP response headers and HIBP range responses commonly omit them, so the handler supports both modes. Cached entries are served directly from memory while fresh (`Duration`), whether or not they include conditional metadata (`ETag` / `Last-Modified`). Once an entry becomes stale, entries with `ETag` / `Last-Modified` values are conditionally revalidated (`If-None-Match` / `If-Modified-Since`); a `304 Not Modified` response becomes a synthetic `200 OK` using the cached body and re-saves the entry to restart the freshness and fail-safe windows. Stale entries without conditional metadata are refetched with an unconditional GET. The cache handler is ordered before the rate limiter and host resilience handlers so fresh cache hits skip them; registration order relative to `AddHibpPasswordScreening` does not matter.
 
-Entries are retained for up to `FailSafeMaxDuration` even after they become stale at `Duration`, so the handler can serve the last cached body when HIBP is unreachable (`HttpRequestException` or `IOException`, including transport failures while reading the response body after headers are received). In that case the cached entry is left untouched and the next request still attempts to fetch or revalidate it. With no cached entry the exception propagates, and the provider reports `NotVerified` with reason `Unavailable`. Timeouts, caller cancellation, non-success HTTP responses, oversized bodies, invalid/corrupt response data, and host resilience rejections (`TimeoutRejectedException`, `RateLimiterRejectedException`, `ExecutionRejectedException` such as an open circuit breaker) are not treated as stale-fallback cases; host resilience rejections flow through `ExceptionFailureReasonMapper` instead.
+Entries are retained for at most `FailSafeMaxDuration` from their last write or successful `304` revalidation, so they can still be served stale after becoming stale at `Duration`. With the defaults (`Duration = 72h`, `FailSafeMaxDuration = 7d`), stale fallback is therefore available for roughly 4 days after freshness expires; setting both values equal leaves no stale-fallback window. A retained stale body is served when HIBP is unreachable (`HttpRequestException` or `IOException`, including transport failures while reading the response body after headers are received). In that case the cached entry is left untouched and the next request still attempts to fetch or revalidate it. With no cached entry the exception propagates, and the provider reports `NotVerified` with reason `Unavailable`. Timeouts, caller cancellation, non-success HTTP responses, oversized bodies, invalid/corrupt response data, and host resilience rejections (`TimeoutRejectedException`, `RateLimiterRejectedException`, `ExecutionRejectedException` such as an open circuit breaker) are not treated as stale-fallback cases; host resilience rejections flow through `ExceptionFailureReasonMapper` instead.
 
 Response bodies are buffered with a 1 MiB cap, enforced while reading (so oversized `Content-Length` headers are rejected immediately and compressed responses are capped after decompression). A response exceeding the cap is not cached, and the provider reports it as `NotVerified` with reason `Unavailable`.
 

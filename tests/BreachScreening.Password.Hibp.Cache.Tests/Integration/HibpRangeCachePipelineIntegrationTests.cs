@@ -527,6 +527,31 @@ public sealed class HibpRangeCachePipelineIntegrationTests
     }
 
     [Fact]
+    public async Task ResponseWithoutConditionalMetadata_ServesStaleCachedBody_WhenRequestThrowsIOException()
+    {
+        using var capture = new MetricsCapture();
+        var handler = new StubHttpMessageHandler((index, _) => index == 0
+            ? Ok($"{Sha1Suffix}:3")
+            : throw new IOException("connection reset"));
+        await using ServiceProvider provider = CreateProvider(handler, options =>
+        {
+            options.Duration = TimeSpan.FromMilliseconds(50);
+            options.FailSafeMaxDuration = TimeSpan.FromMinutes(1);
+        });
+        var service = provider.GetRequiredService<IPasswordScreeningService>();
+
+        PasswordScreeningResult first = await service.ScreenAsync(new PasswordScreeningContext(Password));
+        await Task.Delay(TimeSpan.FromMilliseconds(200));
+        PasswordScreeningResult second = await service.ScreenAsync(new PasswordScreeningContext(Password));
+
+        Assert.Equal(PasswordScreeningStatus.Breached, first.Status);
+        Assert.Equal(PasswordScreeningStatus.Breached, second.Status);
+        Assert.Equal(3, second.Occurrences);
+        Assert.Equal(2, handler.CallCount);
+        Assert.Equal(["miss", "stale"], GetCacheOutcomes(capture));
+    }
+
+    [Fact]
     public async Task NotModifiedWithoutCachedEntry_ReturnsUnavailable()
     {
         using var capture = new MetricsCapture();
@@ -545,7 +570,7 @@ public sealed class HibpRangeCachePipelineIntegrationTests
     }
 
     [Fact]
-    public async Task StaleRetention_StopsServingStale_AfterFailSafeMaxDuration()
+    public async Task StaleRetention_StopsAtTotalFailSafeMaxDurationLifetimeFromWrite()
     {
         using var capture = new MetricsCapture();
         var handler = new StubHttpMessageHandler((index, _) => index == 0
@@ -553,13 +578,16 @@ public sealed class HibpRangeCachePipelineIntegrationTests
             : throw new HttpRequestException("HIBP unavailable"));
         await using ServiceProvider provider = CreateProvider(handler, options =>
         {
-            options.Duration = TimeSpan.FromMilliseconds(50);
-            options.FailSafeMaxDuration = TimeSpan.FromMilliseconds(500);
+            // Total lifetime is FailSafeMaxDuration (1000 ms) from the write, not
+            // Duration + FailSafeMaxDuration (1400 ms): stale is served at ~700 ms,
+            // and the entry is gone by ~1200 ms.
+            options.Duration = TimeSpan.FromMilliseconds(400);
+            options.FailSafeMaxDuration = TimeSpan.FromMilliseconds(1000);
         });
         var service = provider.GetRequiredService<IPasswordScreeningService>();
 
         PasswordScreeningResult first = await service.ScreenAsync(new PasswordScreeningContext(Password));
-        await Task.Delay(TimeSpan.FromMilliseconds(150));
+        await Task.Delay(TimeSpan.FromMilliseconds(700));
         PasswordScreeningResult second = await service.ScreenAsync(new PasswordScreeningContext(Password));
         await Task.Delay(TimeSpan.FromMilliseconds(500));
         PasswordScreeningResult third = await service.ScreenAsync(new PasswordScreeningContext(Password));

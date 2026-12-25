@@ -429,6 +429,44 @@ public sealed class HibpPasswordScreeningServiceTests
         Assert.IsType<IOException>(warning.Exception);
     }
 
+    [Theory]
+    [InlineData("http")]
+    [InlineData("io")]
+    [InlineData("invalid_data")]
+    [InlineData("timeout")]
+    public async Task ScreenAsync_PropagatesCallerCancellation_WhenTransportThrowsAfterCancellation(
+        string exceptionKind)
+    {
+        var logger = new RecordingLogger<HibpPasswordScreeningService>();
+        using var cts = new CancellationTokenSource();
+        Exception failure = exceptionKind switch
+        {
+            "http" => new HttpRequestException("transport failed"),
+            "io" => new IOException("transport failed"),
+            "invalid_data" => new InvalidDataException("transport failed"),
+            _ => new TimeoutException("transport timed out")
+        };
+        var handler = new RecordingHandler((_, _) =>
+        {
+            cts.Cancel();
+            return Task.FromException<HttpResponseMessage>(failure);
+        });
+        using var httpClient = new HttpClient(handler);
+        using var metrics = new HibpPasswordScreeningMetrics();
+        var service = new HibpPasswordScreeningService(
+            httpClient,
+            CreateOptions(),
+            metrics,
+            logger);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            service.ScreenAsync(new PasswordScreeningContext(Password), cts.Token));
+
+        LogEntry entry = Assert.Single(logger.Entries);
+        Assert.Equal(LogLevel.Debug, entry.Level);
+        Assert.Equal("HIBP screening was canceled by the caller.", entry.Message);
+    }
+
     [Fact]
     public async Task ScreenAsync_LogsDebugAndRethrows_WhenCallerCancels()
     {

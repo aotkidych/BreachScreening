@@ -128,7 +128,7 @@ public sealed class RateLimitingPipelineIntegrationTests
     }
 
     [Fact]
-    public async Task ScreenAsync_ConsumesSingleToken_WhenRetryHandlerIsRegisteredAfterScreening()
+    public async Task ScreenAsync_ConsumesTokenPerAttempt_WhenRetryHandlerIsRegisteredAfterScreening()
     {
         var sequence = new Queue<Func<HttpResponseMessage>>(
             [
@@ -139,7 +139,13 @@ public sealed class RateLimitingPipelineIntegrationTests
         var handler = new StubHttpMessageHandler((_, _) => Task.FromResult(sequence.Dequeue()()));
         await using ServiceProvider provider = CreateProvider(
             handler,
-            options => ConfigureSingleToken(options),
+            options =>
+            {
+                options.RateLimiting.TokenLimit = 2;
+                options.RateLimiting.TokensPerPeriod = 1;
+                options.RateLimiting.ReplenishmentPeriod = TimeSpan.FromMinutes(1);
+                options.RateLimiting.QueueLimit = 0;
+            },
             builder => builder.AddHttpMessageHandler(() => new RetryOnServiceUnavailableHandler()));
         var service = provider.GetRequiredService<IPasswordScreeningService>();
 
@@ -152,6 +158,29 @@ public sealed class RateLimitingPipelineIntegrationTests
         Assert.Equal(PasswordScreeningStatus.NotVerified, second.Status);
         Assert.Equal(PasswordScreeningFailureReasons.RateLimited, second.FailureReason);
         Assert.Equal(2, handler.CallCount);
+    }
+
+    [Fact]
+    public async Task ScreenAsync_StopsRetry_WhenRetryExhaustsRateLimitTokens()
+    {
+        var sequence = new Queue<Func<HttpResponseMessage>>(
+            [
+                () => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable),
+                () => Ok($"{Sha1Suffix}:1")
+            ]);
+        var handler = new StubHttpMessageHandler((_, _) => Task.FromResult(sequence.Dequeue()()));
+        await using ServiceProvider provider = CreateProvider(
+            handler,
+            ConfigureSingleToken,
+            builder => builder.AddHttpMessageHandler(() => new RetryOnServiceUnavailableHandler()));
+        var service = provider.GetRequiredService<IPasswordScreeningService>();
+
+        PasswordScreeningResult result = await service.ScreenAsync(
+            new PasswordScreeningContext(Password));
+
+        Assert.Equal(PasswordScreeningStatus.NotVerified, result.Status);
+        Assert.Equal(PasswordScreeningFailureReasons.RateLimited, result.FailureReason);
+        Assert.Equal(1, handler.CallCount);
     }
 
     [Fact]

@@ -104,7 +104,9 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
                 .SendAsync(request, cancellationToken)
                 .ConfigureAwait(false);
         }
-        catch (HttpRequestException ex) when (cached is not null && !cancellationToken.IsCancellationRequested)
+        catch (Exception ex) when (cached is not null
+            && !cancellationToken.IsCancellationRequested
+            && ex is HttpRequestException or IOException)
         {
             // HIBP is unreachable but a cached range exists for this key: serve it
             // instead of failing the screening. The entry is left untouched, so the

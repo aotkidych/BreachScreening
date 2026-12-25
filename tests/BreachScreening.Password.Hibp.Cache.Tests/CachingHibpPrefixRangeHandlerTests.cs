@@ -355,6 +355,51 @@ public sealed class CachingHibpPrefixRangeHandlerTests
         Assert.Equal("Alpha:1", Encoding.UTF8.GetString(entry.Body));
     }
 
+    [Fact]
+    public async Task SendAsync_ServesCachedBody_WhenRequestThrowsIOException()
+    {
+        var services = new ServiceCollection();
+        services.AddHibpRangeCache(options =>
+        {
+            options.Duration = TimeSpan.FromMilliseconds(50);
+            options.FailSafeMaxDuration = TimeSpan.FromMinutes(1);
+        });
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        var cacheProvider = provider.GetRequiredService<IFusionCacheProvider>();
+        var cache = cacheProvider.GetCache(HibpRangeCacheOptions.CacheName);
+        var inner = new StubHttpMessageHandler((index, _) => index switch
+        {
+            0 => OkWithConditionalMetadata("Alpha:1", "\"etag-a\""),
+            1 => throw new IOException("connection reset"),
+            _ => new HttpResponseMessage(HttpStatusCode.NotModified)
+        });
+        var handler = new CachingHibpPrefixRangeHandler(cacheProvider)
+        {
+            InnerHandler = inner
+        };
+        using var client = new HttpClient(handler);
+        var uri = new Uri("https://example.com/range/ABCDE");
+
+        string firstBody = await SendAsync(client, uri, addPadding: false);
+        await Task.Delay(TimeSpan.FromMilliseconds(200));
+        string secondBody = await SendAsync(client, uri, addPadding: false);
+        string thirdBody = await SendAsync(client, uri, addPadding: false);
+
+        Assert.Equal("Alpha:1", firstBody);
+        Assert.Equal("Alpha:1", secondBody);
+        Assert.Equal("Alpha:1", thirdBody);
+        Assert.Equal(3, inner.CallCount);
+        Assert.Null(inner.IfNoneMatches[0]);
+        Assert.Equal("\"etag-a\"", inner.IfNoneMatches[1]);
+        Assert.Equal("\"etag-a\"", inner.IfNoneMatches[2]);
+
+        HibpRangeCacheEntry? entry = await cache.GetOrDefaultAsync<HibpRangeCacheEntry?>(
+            $"{HibpRangeCacheOptions.DefaultKeyPrefix}{uri.AbsoluteUri}|false",
+            defaultValue: null);
+        Assert.NotNull(entry);
+        Assert.Equal("Alpha:1", Encoding.UTF8.GetString(entry.Body));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

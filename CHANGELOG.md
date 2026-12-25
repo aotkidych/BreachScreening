@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Clarified that `HibpRangeCacheOptions.FailSafeMaxDuration` is the total cache lifetime from the last write or successful `304` revalidation, not an additional stale window after `Duration`; with the defaults, stale fallback is available for roughly 4 days after 72-hour freshness expires.
+- Clarified oversized-response behavior in the technical documentation: `invalid_response` without the cache package, and `Unavailable` (not cached) when the cache handler enforces the 1 MiB cap.
+- Added `tests/TESTING.md` with the test layer/gate map and implementation steps; corrected repository documentation to list all four test projects.
+- Rephrased the core package README so internal provider composition is described through the public `IPasswordScreeningService`/`AddPasswordScreening()` contract.
+- Corrected sample README punctuation and technical-doc wording around the public HIBP provider and configurable hashing/prefix options.
+
+### Fixed
+
+- HIBP range cache stale fallback now also covers transport `IOException` failures thrown while sending the request before response headers are received, in addition to response-body read failures.
+- HIBP outbound rate limiting now consumes one token per outbound attempt (including retries from host resilience handlers) regardless of whether resilience is registered before or after `AddHibpPasswordScreening`; previously retries ran inside the rate limiter when resilience was chained after screening.
+- HIBP screening now propagates caller cancellation instead of reporting `Unavailable` or `Timeout` when transport exceptions occur after cancellation was requested.
+
 ## [1.0.0-preview.4] - 2026-12-25
 
 ### Changed

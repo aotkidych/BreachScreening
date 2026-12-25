@@ -12,7 +12,7 @@ dotnet add package BreachScreening.Password
 
 - `IPasswordScreeningService` and `IPasswordScreeningProvider`
 - `PasswordScreeningContext` and `PasswordScreeningResult` (`Breached`, `NotBreached`, `NotVerified`)
-- `CompositePasswordScreeningService` and the idempotent `AddPasswordScreening()` registration helper
+- Built-in provider composition registered as `IPasswordScreeningService` by the idempotent `AddPasswordScreening()` helper
 - Standard failure reasons such as `timeout`, `unavailable`, `rate_limited`, and `invalid_response`
 
 This package does not call an external breach source. Add a provider package such as `BreachScreening.Password.Hibp`, or implement `IPasswordScreeningProvider` for your own source.
