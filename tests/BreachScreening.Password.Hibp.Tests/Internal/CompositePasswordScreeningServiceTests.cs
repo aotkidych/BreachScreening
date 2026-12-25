@@ -50,6 +50,33 @@ public sealed class CompositePasswordScreeningServiceTests
     }
 
     [Fact]
+    public async Task ScreenAsync_InvokesProvidersByAscendingOrder_ThenRegistrationOrder()
+    {
+        var calls = new List<string>();
+        var equalFirst = new OrderedStubProvider("equal-first", 5, PasswordScreeningResult.NoDecision, calls);
+        var higher = new OrderedStubProvider("higher", 10, PasswordScreeningResult.Breached(2), calls);
+        var lowest = new OrderedStubProvider("lowest", -1, PasswordScreeningResult.NoDecision, calls);
+        var equalSecond = new OrderedStubProvider("equal-second", 5, PasswordScreeningResult.Breached(7), calls);
+        var service = new CompositePasswordScreeningService(
+            [equalFirst, higher, lowest, equalSecond]);
+
+        PasswordScreeningResult result = await service.ScreenAsync(
+            new PasswordScreeningContext(Password));
+
+        Assert.Equal(PasswordScreeningStatus.Breached, result.Status);
+        Assert.Equal(7, result.Occurrences);
+        Assert.Equal(["lowest", "equal-first", "equal-second"], calls);
+    }
+
+    [Fact]
+    public void Order_DefaultsToDefaultConstant()
+    {
+        IPasswordScreeningProvider provider = new StubProvider(PasswordScreeningResult.NotBreached);
+
+        Assert.Equal(PasswordScreeningProviderOrders.Default, provider.Order);
+    }
+
+    [Fact]
     public async Task ScreenAsync_ContinuesAfterNoDecision_AndReturnsLaterResult()
     {
         var first = new StubProvider(PasswordScreeningResult.NoDecision);
@@ -369,6 +396,23 @@ public sealed class CompositePasswordScreeningServiceTests
         {
             CallCount++;
             LastPassword = context.Password;
+            return Task.FromResult(result);
+        }
+    }
+
+    private sealed class OrderedStubProvider(
+        string name,
+        int order,
+        PasswordScreeningResult result,
+        List<string> calls) : IPasswordScreeningProvider
+    {
+        public int Order => order;
+
+        public Task<PasswordScreeningResult> ScreenAsync(
+            PasswordScreeningContext context,
+            CancellationToken cancellationToken = default)
+        {
+            calls.Add(name);
             return Task.FromResult(result);
         }
     }

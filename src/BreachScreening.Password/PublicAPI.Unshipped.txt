@@ -1,5 +1,10 @@
 #nullable enable
 BreachScreening.Password.IPasswordScreeningProvider
+BreachScreening.Password.IPasswordScreeningProvider.Order.get -> int
+BreachScreening.Password.PasswordScreeningProviderOrders
+const BreachScreening.Password.PasswordScreeningProviderOrders.Default = 0 -> int
+const BreachScreening.Password.PasswordScreeningProviderOrders.First = -2147483648 -> int
+const BreachScreening.Password.PasswordScreeningProviderOrders.Last = 2147483647 -> int
 BreachScreening.Password.PasswordScreeningServiceCollectionExtensions
 static BreachScreening.Password.PasswordScreeningResult.NoDecision.get -> BreachScreening.Password.PasswordScreeningResult!
 BreachScreening.Password.PasswordScreeningStatus.NoDecision = 3 -> BreachScreening.Password.PasswordScreeningStatus

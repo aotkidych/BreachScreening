@@ -25,7 +25,31 @@ builder.Services.AddHibpPasswordScreening(options =>
 });
 ```
 
-Register it before HIBP so blocked common passwords short-circuit other providers; blocked passwords skip HIBP, the cache, and outbound rate limiting.
+Register it before HIBP for clarity; the blacklist provider uses `PasswordScreeningProviderOrders.First`, so the composite always runs it first regardless of registration order, and blocked common passwords skip HIBP, the cache, and outbound rate limiting.
+
+## Blacklist as first-level provider
+
+`BlacklistPasswordScreeningProvider` sets `IPasswordScreeningProvider.Order` to `PasswordScreeningProviderOrders.First`. `CompositePasswordScreeningService` orders providers by ascending `Order` with registration order breaking ties, so the blacklist is always the first-level provider even if HIBP was registered first:
+
+```csharp
+using BreachScreening.Password;
+using BreachScreening.Password.Blacklist;
+using BreachScreening.Password.Hibp;
+
+builder.Services.AddBlacklistPasswordScreening(options =>
+{
+    options.AdditionalPasswords = new[] { "Your-Company-Name-2026!" };
+});
+builder.Services.AddHibpPasswordScreening(options =>
+{
+    options.BaseAddress = new Uri("https://api.pwnedpasswords.com/");
+    options.UserAgent = "BreachScreening.Password.Hibp/1.0.0";
+});
+```
+
+- Blacklist match: returns `Breached(1)` immediately; HIBP, the HIBP cache handler, and HIBP rate limiting are not called.
+- Blacklist miss: returns `NoDecision`; the next registered provider (here HIBP) runs.
+- Other providers keep their relative registration order; only the blacklist provider uses `PasswordScreeningProviderOrders.First` to run first.
 
 `BlacklistPasswordScreeningOptions.AdditionalPasswords` adds extra plaintext passwords to block alongside the embedded 1,000-entry list. Options are validated at startup and when the provider is resolved; only hashes are retained by the provider. Empty entries are ignored. Call `AddBlacklistPasswordScreening()` when no additional passwords are needed.
 

@@ -46,7 +46,29 @@ PasswordScreeningResult result = await screeningService.ScreenAsync(
 
 With `AddPasswordScreeningValidator<TUser>()` registered, ASP.NET Core Identity screens passwords during registration, password changes, password resets, and other password validation flows automatically.
 
-`AddBlacklistPasswordScreening` registers the local common-password pre-check provider; register it before HIBP so blocked passwords short-circuit later providers. `AddHibpPasswordScreening` registers the HIBP provider as an `IPasswordScreeningProvider` and ensures the default `IPasswordScreeningService` composite is available. Custom providers implement `IPasswordScreeningProvider`, register themselves in DI, and may call `AddPasswordScreening()` (idempotent); providers run in registration order as a priority chain, where the first `Breached` or `NotBreached` result is terminal and later providers are consulted after `NotVerified` or `NoDecision` (an abstention that is not treated as a failure).
+`IPasswordScreeningProvider` exposes `Order` (default `PasswordScreeningProviderOrders.Default`/`0`; lower values run first, with registration order breaking ties). `AddBlacklistPasswordScreening` registers the local common-password pre-check provider with `Order = PasswordScreeningProviderOrders.First` (`int.MinValue`), so it runs first among providers regardless of registration order; other providers run in ascending `Order` with registration order as the tie-breaker, forming a priority chain where the first `Breached` or `NotBreached` result is terminal and later providers are consulted after `NotVerified` or `NoDecision` (an abstention that is not treated as a failure). `AddHibpPasswordScreening` registers the HIBP provider as an `IPasswordScreeningProvider` and ensures the default `IPasswordScreeningService` composite is available. Custom providers implement `IPasswordScreeningProvider`, register themselves in DI, and may call `AddPasswordScreening()` (idempotent).
+
+### Blacklist as first-level provider
+
+The blacklist provider sets `IPasswordScreeningProvider.Order` to `PasswordScreeningProviderOrders.First`. `CompositePasswordScreeningService` sorts providers by ascending `Order` and preserves registration order for ties, so the blacklist is always first even if `AddHibpPasswordScreening` is called before it. The relative order of other providers is preserved:
+
+```csharp
+using BreachScreening.Password.Blacklist;
+using BreachScreening.Password.Hibp;
+
+builder.Services.AddBlacklistPasswordScreening(options =>
+{
+    options.AdditionalPasswords = new[] { "Your-Company-Name-2026!" };
+});
+
+builder.Services.AddHibpPasswordScreening(options =>
+{
+    options.BaseAddress = new Uri("https://api.pwnedpasswords.com/");
+    options.UserAgent = "BreachScreening.Password.Hibp/1.0.0";
+});
+```
+
+A blacklist match returns `Breached(1)` without calling HIBP, the cache, or the rate limiter; a blacklist miss returns `NoDecision` so HIBP runs. Reversing the two registration calls does not change this behavior.
 
 ## Supported Platforms
 

@@ -11,6 +11,8 @@ internal sealed class BlacklistPasswordScreeningProvider : IPasswordScreeningPro
 
     private readonly HashSet<string> _hashes;
 
+    public int Order => PasswordScreeningProviderOrders.First;
+
     internal BlacklistPasswordScreeningProvider()
         : this(new BlacklistPasswordScreeningOptions())
     {
@@ -25,7 +27,7 @@ internal sealed class BlacklistPasswordScreeningProvider : IPasswordScreeningPro
     {
         BlacklistPasswordScreeningOptionsValidator.Validate(options);
         string[] passwords = options.AdditionalPasswords.ToArray();
-        _hashes = BlacklistPasswordHashSet.Create(passwords);
+        _hashes = BlacklistPasswordHashBuilder.Create(passwords);
     }
 
     private static BlacklistPasswordScreeningOptions GetOptions(
@@ -43,7 +45,7 @@ internal sealed class BlacklistPasswordScreeningProvider : IPasswordScreeningPro
         cancellationToken.ThrowIfCancellationRequested();
 
         PasswordScreeningResult result = _hashes.Contains(
-                BlacklistPasswordHashSet.ComputeHashHex(context.Password))
+                BlacklistPasswordHashBuilder.ComputeHashHex(context.Password))
             ? BlacklistedResult
             : PasswordScreeningResult.NoDecision;
         return Task.FromResult(result);

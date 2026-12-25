@@ -3,7 +3,7 @@ using System.Text;
 
 namespace BreachScreening.Password.Blacklist.Internal;
 
-internal static class BlacklistPasswordHashSet
+internal static class BlacklistPasswordHashBuilder
 {
     private static readonly byte[] DefaultHmacKey =
         Encoding.UTF8.GetBytes("BreachScreening.Password.Blacklist.DefaultHmacKey.v1");

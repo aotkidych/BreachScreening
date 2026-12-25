@@ -27,6 +27,21 @@ public sealed class BlacklistHibpIntegrationTests
     }
 
     [Fact]
+    public async Task ScreenAsync_BlocksCommonPassword_WhenBlacklistRegisteredAfterHibp()
+    {
+        var handler = new StubHttpMessageHandler(() => Ok($"{Sha1Suffix}:3"));
+        await using ServiceProvider provider = CreateProvider(handler, blacklistFirst: false);
+        IPasswordScreeningService service = provider.GetRequiredService<IPasswordScreeningService>();
+
+        PasswordScreeningResult result = await service.ScreenAsync(
+            new PasswordScreeningContext(BlockedPassword));
+
+        Assert.Equal(PasswordScreeningStatus.Breached, result.Status);
+        Assert.Equal(1, result.Occurrences);
+        Assert.Equal(0, handler.CallCount);
+    }
+
+    [Fact]
     public async Task ScreenAsync_BlocksConfiguredAdditionalPassword_WithoutCallingHibp()
     {
         var handler = new StubHttpMessageHandler(() => Ok($"{Sha1Suffix}:3"));
@@ -75,9 +90,15 @@ public sealed class BlacklistHibpIntegrationTests
 
     private static ServiceProvider CreateProvider(
         HttpMessageHandler handler,
-        Action<BlacklistPasswordScreeningOptions>? configureBlacklist = null)
+        Action<BlacklistPasswordScreeningOptions>? configureBlacklist = null,
+        bool blacklistFirst = true)
     {
         var services = new ServiceCollection();
+        if (!blacklistFirst)
+        {
+            AddHibp();
+        }
+
         if (configureBlacklist is null)
         {
             services.AddBlacklistPasswordScreening();
@@ -87,14 +108,23 @@ public sealed class BlacklistHibpIntegrationTests
             services.AddBlacklistPasswordScreening(configureBlacklist);
         }
 
-        services
-            .AddHibpPasswordScreening(options =>
-            {
-                options.BaseAddress = new Uri("https://api.pwnedpasswords.com/");
-                options.UserAgent = "BreachScreening.Tests/1.0";
-            })
-            .ConfigurePrimaryHttpMessageHandler(() => handler);
+        if (blacklistFirst)
+        {
+            AddHibp();
+        }
+
         return services.BuildServiceProvider();
+
+        void AddHibp()
+        {
+            services
+                .AddHibpPasswordScreening(options =>
+                {
+                    options.BaseAddress = new Uri("https://api.pwnedpasswords.com/");
+                    options.UserAgent = "BreachScreening.Tests/1.0";
+                })
+                .ConfigurePrimaryHttpMessageHandler(() => handler);
+        }
     }
 
     private static HttpResponseMessage Ok(string body) =>

@@ -19,7 +19,18 @@ powershell -NoProfile -ExecutionPolicy Bypass -File eng\update-sample-package-ve
 
 Pass `-Tag v1.0.0` to select a specific tag, or `-WhatIf` to preview the change.
 
-The sample registers the local common-password blacklist pre-check (`AddBlacklistPasswordScreening()`) before HIBP, so common passwords such as `password` are rejected locally without an outbound HIBP request.
+The sample registers the local common-password blacklist pre-check (`AddBlacklistPasswordScreening()`) and HIBP; the blacklist provider declares the lowest `Order` and is always invoked first regardless of registration order, so common passwords such as `password` are rejected locally without an outbound HIBP request:
+
+```csharp
+builder.Services.AddBlacklistPasswordScreening();
+builder.Services.AddHibpPasswordScreening(options =>
+{
+    options.BaseAddress = new Uri("https://api.pwnedpasswords.com/");
+    options.UserAgent = "BreachScreening.Samples.Mvc/1.0";
+});
+```
+
+Provider call order follows ascending `IPasswordScreeningProvider.Order` with registration order breaking ties; the blacklist provider uses `PasswordScreeningProviderOrders.First`, so a blacklist match returns `Breached(1)` and skips HIBP, while a blacklist miss returns `NoDecision` and continues to HIBP.
 
 The sample configures `Microsoft.Extensions.Http.Resilience` (Polly-based standard resilience handler) on the HIBP `HttpClient`: retries, per-attempt and total timeouts, circuit breaker, and rate limiter. The HIBP service timeout is set higher than the resilience total timeout so the pipeline controls retries and timeouts. It also demonstrates `ExceptionFailureReasonMapper`, mapping Polly rejection exceptions to `NotVerified` results (`timeout` for `TimeoutRejectedException`, `unavailable` for other `ExecutionRejectedException` types such as an open circuit breaker, and `rate_limited` for `RateLimiterRejectedException`).
 

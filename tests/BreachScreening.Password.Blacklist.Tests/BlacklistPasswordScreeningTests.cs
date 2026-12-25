@@ -229,6 +229,60 @@ public sealed class BlacklistPasswordScreeningTests
     }
 
     [Fact]
+    public async Task AddBlacklistPasswordScreening_IsCalledBeforePreviouslyRegisteredProviders()
+    {
+        var fallback = new StubProvider(PasswordScreeningResult.Breached(7));
+        var services = new ServiceCollection();
+        services.AddSingleton<IPasswordScreeningProvider>(fallback);
+        services.AddBlacklistPasswordScreening();
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        IPasswordScreeningService service = provider.GetRequiredService<IPasswordScreeningService>();
+
+        PasswordScreeningResult blocked = await service.ScreenAsync(
+            new PasswordScreeningContext("password"));
+        Assert.Equal(PasswordScreeningStatus.Breached, blocked.Status);
+        Assert.Equal(1, blocked.Occurrences);
+        Assert.Equal(0, fallback.CallCount);
+
+        PasswordScreeningResult next = await service.ScreenAsync(
+            new PasswordScreeningContext(SafePassword));
+        Assert.Equal(PasswordScreeningStatus.Breached, next.Status);
+        Assert.Equal(7, next.Occurrences);
+        Assert.Equal(1, fallback.CallCount);
+    }
+
+    [Fact]
+    public async Task AddBlacklistPasswordScreening_PreservesRelativeOrderOfOtherProviders()
+    {
+        var calls = new List<string>();
+        var first = new RecordingProvider("first", PasswordScreeningResult.NoDecision, calls);
+        var second = new RecordingProvider("second", PasswordScreeningResult.Breached(2), calls);
+        var services = new ServiceCollection();
+        services.AddSingleton<IPasswordScreeningProvider>(first);
+        services.AddSingleton<IPasswordScreeningProvider>(second);
+        services.AddBlacklistPasswordScreening();
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        IPasswordScreeningService service = provider.GetRequiredService<IPasswordScreeningService>();
+
+        PasswordScreeningResult result = await service.ScreenAsync(
+            new PasswordScreeningContext(SafePassword));
+
+        Assert.Equal(PasswordScreeningStatus.Breached, result.Status);
+        Assert.Equal(2, result.Occurrences);
+        Assert.Equal(["first", "second"], calls);
+    }
+
+    [Fact]
+    public void BlacklistProvider_Order_IsLowest()
+    {
+        IPasswordScreeningProvider provider = new BlacklistPasswordScreeningProvider();
+
+        Assert.Equal(PasswordScreeningProviderOrders.First, provider.Order);
+    }
+
+    [Fact]
     public async Task AddBlacklistPasswordScreening_WithAdditionalPasswords_BlocksListedAndEmbeddedPasswords()
     {
         var services = new ServiceCollection();
@@ -307,6 +361,20 @@ public sealed class BlacklistPasswordScreeningTests
             CancellationToken cancellationToken = default)
         {
             CallCount++;
+            return Task.FromResult(result);
+        }
+    }
+
+    private sealed class RecordingProvider(
+        string name,
+        PasswordScreeningResult result,
+        List<string> calls) : IPasswordScreeningProvider
+    {
+        public Task<PasswordScreeningResult> ScreenAsync(
+            PasswordScreeningContext context,
+            CancellationToken cancellationToken = default)
+        {
+            calls.Add(name);
             return Task.FromResult(result);
         }
     }

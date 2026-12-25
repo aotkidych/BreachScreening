@@ -5,8 +5,9 @@ namespace BreachScreening.Password.Internal;
 /// <see cref="IPasswordScreeningService"/>.
 /// </summary>
 /// <remarks>
-/// Providers are invoked in registration order as a priority chain: the first provider
-/// returning <see cref="PasswordScreeningStatus.Breached"/> or
+/// Providers are invoked by ascending <see cref="IPasswordScreeningProvider.Order"/> as a
+/// priority chain, with registration order breaking ties. The first provider returning
+/// <see cref="PasswordScreeningStatus.Breached"/> or
 /// <see cref="PasswordScreeningStatus.NotBreached"/> result is returned immediately.
 /// <see cref="PasswordScreeningStatus.NoDecision"/> continues to the next provider without
 /// recording a failure. Later providers are consulted only when earlier providers return
@@ -33,20 +34,24 @@ internal sealed class CompositePasswordScreeningService : IPasswordScreeningServ
     {
         ArgumentNullException.ThrowIfNull(providers);
 
-        _providers = providers.ToArray();
-        if (_providers.Length == 0)
+        IPasswordScreeningProvider[] registeredProviders = providers.ToArray();
+        if (registeredProviders.Length == 0)
         {
             throw new ArgumentException(
                 "At least one password screening provider must be registered.",
                 nameof(providers));
         }
 
-        if (Array.Exists(_providers, static provider => provider is null))
+        if (Array.Exists(registeredProviders, static provider => provider is null))
         {
             throw new ArgumentException(
                 "Password screening providers must not be null.",
                 nameof(providers));
         }
+
+        _providers = registeredProviders
+            .OrderBy(static provider => provider.Order)
+            .ToArray();
     }
 
     /// <inheritdoc />

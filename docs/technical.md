@@ -62,7 +62,7 @@ var result = await screeningService.ScreenAsync(
 
 ## Provider composition
 
-`IPasswordScreeningProvider` marks a screening implementation that can be combined with others. `CompositePasswordScreeningService` implements `IPasswordScreeningService` and injects `IEnumerable<IPasswordScreeningProvider>`, invoking providers in registration order as a priority chain:
+`IPasswordScreeningProvider` marks a screening implementation that can be combined with others. `CompositePasswordScreeningService` implements `IPasswordScreeningService` and injects `IEnumerable<IPasswordScreeningProvider>`, ordering providers by ascending `IPasswordScreeningProvider.Order` (default `PasswordScreeningProviderOrders.Default`/`0`) with registration order as the tie-breaker, then invoking them as a priority chain:
 
 - The first provider returning `Breached` or `NotBreached` is terminal; its result (including `Occurrences`) is returned immediately and later providers are not called.
 - Later providers are consulted when earlier providers return `NotVerified` or `NoDecision`.
@@ -100,7 +100,7 @@ services.AddHibpPasswordScreening(options =>
 services.AddPasswordScreening(); // optional/idempotent; also called by AddHibpPasswordScreening
 ```
 
-Registration order controls priority and fallback: register HIBP first and a local provider after it to use local only when HIBP returns `NotVerified`; register a fast local provider first if it should short-circuit HIBP for known local breaches. Because the first `NotBreached` is terminal, a fallback provider after HIBP is not consulted when HIBP successfully reports `NotBreached`.
+`Order` and registration order control priority and fallback for custom providers (default `Order = PasswordScreeningProviderOrders.Default`, registration order breaks ties): register HIBP first and a local provider after it to use local only when HIBP returns `NotVerified`; register a fast local provider first or give it a lower `Order` if it should short-circuit HIBP for known local breaches. The built-in blacklist provider uses `Order = PasswordScreeningProviderOrders.First`, so it always runs first regardless of when `AddBlacklistPasswordScreening` is called. Because the first `NotBreached` is terminal, a fallback provider after HIBP is not consulted when HIBP successfully reports `NotBreached`.
 
 ### Creating and registering a custom provider
 
@@ -181,11 +181,11 @@ Provider checklist:
 - Return `Breached(occurrences)` or `NotBreached` when screening completes; return `NotVerified(failureReason)` for expected failures (missing file, DB unavailable, timeout, etc.) so fallback and Identity policy work. A pre-check/deny-list provider that has no match can return `NoDecision` to let later providers decide without recording a failure.
 - Do not log or persist `context.Password`; hash locally before lookup.
 - Register with the lifetime that matches its dependencies; a singleton provider must not capture scoped services.
-- Registration order is priority order: before HIBP to short-circuit on `Breached` or `NotBreached`, after HIBP to act as fallback when HIBP returns `NotVerified`.
+- Providers run in ascending `Order` (`PasswordScreeningProviderOrders.Default` by default), with registration order breaking ties: use a lower `Order` or earlier registration to short-circuit on `Breached` or `NotBreached`, and a higher or later position (`PasswordScreeningProviderOrders.Last` is available) to act as fallback when an earlier provider returns `NotVerified`.
 
 ### Common-password blacklist pre-check
 
-`BreachScreening.Password.Blacklist` embeds 1,000 HMAC-SHA256 hashes of the most common passwords as generated C# data (no plaintext). Register it before HIBP so common passwords short-circuit HIBP, the cache, and the rate limiter:
+`BreachScreening.Password.Blacklist` embeds 1,000 HMAC-SHA256 hashes of the most common passwords as generated C# data (no plaintext). Its provider uses `Order = PasswordScreeningProviderOrders.First`, so the composite runs it before HIBP and other providers regardless of registration order; common passwords short-circuit HIBP, the cache, and the rate limiter:
 
 ```csharp
 using BreachScreening.Password.Blacklist;
@@ -205,6 +205,28 @@ builder.Services.AddHibpPasswordScreening(options =>
 - Uses a public default domain key; the embedded list is derived from SecLists `Pwdb_top-1000.txt` (see the package's `THIRD-PARTY-NOTICES.md`).
 - Additional passwords can be configured via `AddBlacklistPasswordScreening(Action<BlacklistPasswordScreeningOptions>)`; entries must be non-null and at most `PasswordScreeningContext.MaxPasswordLength` characters, empty entries are ignored, and only hashes are retained by the provider. Options are validated by `BlacklistPasswordScreeningOptionsValidator` (`IValidateOptions<BlacklistPasswordScreeningOptions>`) on startup via `ValidateOnStart` and when the provider resolves its options.
 - If used alone, a miss returns `NotBreached`, meaning "not found in the configured local blacklist," not "checked against all known breaches."
+
+#### Blacklist as the first-level provider
+
+`BlacklistPasswordScreeningProvider` sets `IPasswordScreeningProvider.Order` to `PasswordScreeningProviderOrders.First`. `CompositePasswordScreeningService` sorts providers by ascending `Order`, with registration order breaking ties, then stops at the first `Breached` or `NotBreached` result. The blacklist therefore runs first regardless of when `AddBlacklistPasswordScreening` is called; other providers keep their relative registration order:
+
+```csharp
+using BreachScreening.Password.Blacklist;
+using BreachScreening.Password.Hibp;
+
+builder.Services.AddBlacklistPasswordScreening(options =>
+{
+    options.AdditionalPasswords = new[] { "Your-Company-Name-2026!" };
+});
+
+builder.Services.AddHibpPasswordScreening(options =>
+{
+    options.BaseAddress = new Uri("https://api.pwnedpasswords.com/");
+    options.UserAgent = "BreachScreening.Password.Hibp/1.0.0";
+});
+```
+
+For a blacklisted password, the blacklist returns `Breached(1)` and HIBP, the HIBP cache handler, and HIBP outbound rate limiting are not called. For a non-blacklisted password, the blacklist returns `NoDecision` and HIBP runs. Calling `AddHibpPasswordScreening` before `AddBlacklistPasswordScreening` produces the same provider order.
 
 ## ASP.NET Core Identity integration
 
