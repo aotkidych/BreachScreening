@@ -2,7 +2,7 @@
 BreachScreening.Password.Blacklist.BlacklistPasswordScreeningOptions
 const BreachScreening.Password.Blacklist.BlacklistPasswordScreeningOptions.MaxAdditionalPasswords = 1000000 -> int
 BreachScreening.Password.Blacklist.BlacklistPasswordScreeningOptions.BlacklistPasswordScreeningOptions() -> void
-BreachScreening.Password.Blacklist.BlacklistPasswordScreeningOptions.AdditionalPasswords.get -> System.Collections.Generic.IEnumerable<string!>!
+BreachScreening.Password.Blacklist.BlacklistPasswordScreeningOptions.AdditionalPasswords.get -> System.Collections.Generic.ICollection<string!>!
 BreachScreening.Password.Blacklist.BlacklistPasswordScreeningOptions.AdditionalPasswords.set -> void
 BreachScreening.Password.Blacklist.BlacklistPasswordScreeningServiceCollectionExtensions
 static BreachScreening.Password.Blacklist.BlacklistPasswordScreeningServiceCollectionExtensions.AddBlacklistPasswordScreening(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!

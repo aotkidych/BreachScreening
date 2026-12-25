@@ -33,7 +33,7 @@ internal sealed class BlacklistPasswordScreeningOptionsValidator
         ValidateAdditionalPasswords(options.AdditionalPasswords);
     }
 
-    private static void ValidateAdditionalPasswords(IEnumerable<string>? additionalPasswords)
+    private static void ValidateAdditionalPasswords(ICollection<string>? additionalPasswords)
     {
         if (additionalPasswords is null)
         {
@@ -42,17 +42,17 @@ internal sealed class BlacklistPasswordScreeningOptionsValidator
                 nameof(BlacklistPasswordScreeningOptions.AdditionalPasswords));
         }
 
+        if (additionalPasswords.Count > BlacklistPasswordScreeningOptions.MaxAdditionalPasswords)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(BlacklistPasswordScreeningOptions.AdditionalPasswords),
+                $"AdditionalPasswords must not contain more than " +
+                $"{BlacklistPasswordScreeningOptions.MaxAdditionalPasswords} entries.");
+        }
+
         int index = 0;
         foreach (string password in additionalPasswords)
         {
-            if (index >= BlacklistPasswordScreeningOptions.MaxAdditionalPasswords)
-            {
-                throw new ArgumentOutOfRangeException(
-                    nameof(BlacklistPasswordScreeningOptions.AdditionalPasswords),
-                    $"AdditionalPasswords must not contain more than " +
-                    $"{BlacklistPasswordScreeningOptions.MaxAdditionalPasswords} entries.");
-            }
-
             ValidateAdditionalPassword(password, index);
             index++;
         }

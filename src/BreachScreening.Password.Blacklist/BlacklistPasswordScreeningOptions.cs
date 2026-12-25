@@ -17,5 +17,5 @@ public sealed class BlacklistPasswordScreeningOptions
     /// At most <see cref="MaxAdditionalPasswords"/> entries may be supplied. Only hashes are retained
     /// by the provider.
     /// </summary>
-    public IEnumerable<string> AdditionalPasswords { get; set; } = Array.Empty<string>();
+    public ICollection<string> AdditionalPasswords { get; set; } = Array.Empty<string>();
 }

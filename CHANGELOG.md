@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-preview.5] - 2026-12-26
+
 ### Added
 
 - Added `PasswordScreeningStatus.NoDecision` (`3`) and `PasswordScreeningResult.NoDecision` so composer providers can abstain and let later providers decide without recording a failure; composite screening continues on `NoDecision`, preserves the first `NotVerified` failure reason, and returns `NotBreached` when all providers return `NoDecision`.
@@ -66,7 +68,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - MVC Identity sample, unit/integration/contract/property tests, Trim/AOT analysis, MinVer versioning, and package smoke checks.
 - CI workflows for build/test/packaging, vulnerability scanning, Semgrep, live HIBP tests, and mutation testing.
 
-[Unreleased]: https://github.com/aotkidych/BreachScreening/compare/v1.0.0-preview.4...HEAD
+[Unreleased]: https://github.com/aotkidych/BreachScreening/compare/v1.0.0-preview.5...HEAD
+[1.0.0-preview.5]: https://github.com/aotkidych/BreachScreening/compare/v1.0.0-preview.4...v1.0.0-preview.5
 [1.0.0-preview.4]: https://github.com/aotkidych/BreachScreening/compare/v1.0.0-preview.3...v1.0.0-preview.4
 [1.0.0-preview.3]: https://github.com/aotkidych/BreachScreening/compare/v1.0.0-preview.2...v1.0.0-preview.3
 [1.0.0-preview.2]: https://github.com/aotkidych/BreachScreening/compare/v1.0.0-preview.1...v1.0.0-preview.2

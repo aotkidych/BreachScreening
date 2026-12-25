@@ -44,7 +44,7 @@ public sealed class BlacklistPasswordScreeningOptionsValidatorTests
         var validator = new BlacklistPasswordScreeningOptionsValidator();
         var options = new BlacklistPasswordScreeningOptions
         {
-            AdditionalPasswords = Enumerable.Repeat("", BlacklistPasswordScreeningOptions.MaxAdditionalPasswords)
+            AdditionalPasswords = Enumerable.Repeat("", BlacklistPasswordScreeningOptions.MaxAdditionalPasswords).ToArray()
         };
 
         ValidateOptionsResult result = validator.Validate(null, options);
@@ -61,7 +61,7 @@ public sealed class BlacklistPasswordScreeningOptionsValidatorTests
         {
             AdditionalPasswords = Enumerable.Repeat(
                 "safe",
-                BlacklistPasswordScreeningOptions.MaxAdditionalPasswords + 1)
+                BlacklistPasswordScreeningOptions.MaxAdditionalPasswords + 1).ToArray()
         };
 
         ValidateOptionsResult result = validator.Validate(null, options);
@@ -182,7 +182,7 @@ public sealed class BlacklistPasswordScreeningOptionsValidatorTests
         {
             AdditionalPasswords = Enumerable.Repeat(
                 "safe",
-                BlacklistPasswordScreeningOptions.MaxAdditionalPasswords + 1)
+                BlacklistPasswordScreeningOptions.MaxAdditionalPasswords + 1).ToArray()
         };
 
         ArgumentOutOfRangeException exception = Assert.Throws<ArgumentOutOfRangeException>(

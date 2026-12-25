@@ -441,8 +441,11 @@ public sealed class CachingHibpPrefixRangeHandlerTests
         Assert.Equal("\"etag-a\"", inner.IfNoneMatches[1]);
     }
 
-    [Fact]
-    public async Task SendAsync_PropagatesHttpRequestException_WhenCancellationRequestedDuringRequest()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SendAsync_PropagatesTransportException_WhenCancellationRequestedDuringRequest(
+        bool throwIOException)
     {
         var services = new ServiceCollection();
         services.AddHibpRangeCache(options =>
@@ -456,7 +459,7 @@ public sealed class CachingHibpPrefixRangeHandlerTests
         var inner = new StubHttpMessageHandler((index, _) => index switch
         {
             0 => OkWithConditionalMetadata("Alpha:1", "\"etag-a\""),
-            _ => CancelAndThrow(cts)
+            _ => CancelAndThrow(cts, throwIOException)
         });
         var handler = new CachingHibpPrefixRangeHandler(cacheProvider)
         {
@@ -475,8 +478,17 @@ public sealed class CachingHibpPrefixRangeHandlerTests
 
         using var secondRequest = new HttpRequestMessage(HttpMethod.Get, uri);
         secondRequest.Headers.Add("Add-Padding", "false");
-        await Assert.ThrowsAsync<HttpRequestException>(
+        Exception exception = await Assert.ThrowsAnyAsync<Exception>(
             () => invoker.SendAsync(secondRequest, cts.Token));
+
+        if (throwIOException)
+        {
+            Assert.IsType<IOException>(exception);
+        }
+        else
+        {
+            Assert.IsType<HttpRequestException>(exception);
+        }
 
         Assert.Equal(2, inner.CallCount);
     }
@@ -829,9 +841,16 @@ public sealed class CachingHibpPrefixRangeHandlerTests
         }
     }
 
-    private static HttpResponseMessage CancelAndThrow(CancellationTokenSource cts)
+    private static HttpResponseMessage CancelAndThrow(
+        CancellationTokenSource cts,
+        bool throwIOException = false)
     {
         cts.Cancel();
+        if (throwIOException)
+        {
+            throw new IOException("HIBP unavailable after cancellation");
+        }
+
         throw new HttpRequestException("HIBP unavailable after cancellation");
     }
 

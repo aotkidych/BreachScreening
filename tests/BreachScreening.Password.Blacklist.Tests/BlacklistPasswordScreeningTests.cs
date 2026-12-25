@@ -216,7 +216,7 @@ public sealed class BlacklistPasswordScreeningTests
         AssertServiceResolutionFails(
             options => options.AdditionalPasswords = Enumerable.Repeat(
                 "",
-                BlacklistPasswordScreeningOptions.MaxAdditionalPasswords + 1),
+                BlacklistPasswordScreeningOptions.MaxAdditionalPasswords + 1).ToArray(),
             "AdditionalPasswords must not contain more than");
 
     [Fact]
@@ -225,7 +225,13 @@ public sealed class BlacklistPasswordScreeningTests
         const string customPassword = "Custom-Blacklist-Password-2026!";
         var services = new ServiceCollection();
         services.AddBlacklistPasswordScreening(options =>
-            options.AdditionalPasswords = new[] { customPassword, customPassword, "password", "" });
+            options.AdditionalPasswords = new List<string>
+            {
+                customPassword,
+                customPassword,
+                "password",
+                ""
+            });
 
         await using ServiceProvider provider = services.BuildServiceProvider();
         IPasswordScreeningService service = provider.GetRequiredService<IPasswordScreeningService>();
@@ -338,6 +344,26 @@ public sealed class BlacklistPasswordScreeningTests
         IPasswordScreeningProvider provider = new BlacklistPasswordScreeningProvider();
 
         Assert.Equal(PasswordScreeningProviderOrders.First, provider.Order);
+    }
+
+    [Fact]
+    public async Task AddBlacklistPasswordScreening_WithOnlyEmptyAdditionalPasswords_UsesEmbeddedList()
+    {
+        var services = new ServiceCollection();
+        services.AddBlacklistPasswordScreening(options =>
+            options.AdditionalPasswords = new List<string> { "", "", "" });
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        IPasswordScreeningService service = provider.GetRequiredService<IPasswordScreeningService>();
+
+        PasswordScreeningResult embedded = await service.ScreenAsync(
+            new PasswordScreeningContext("password"));
+        PasswordScreeningResult unknown = await service.ScreenAsync(
+            new PasswordScreeningContext(SafePassword));
+
+        Assert.Equal(PasswordScreeningStatus.Breached, embedded.Status);
+        Assert.Equal(1, embedded.Occurrences);
+        Assert.Same(PasswordScreeningResult.NotBreached, unknown);
     }
 
     [Fact]

@@ -471,6 +471,11 @@ public sealed class HibpPasswordScreeningServiceTests
                 service.ScreenAsync(new PasswordScreeningContext(Password), cts.Token));
 
         Assert.Equal(cts.Token, exception.CancellationToken);
+        if (failDuringBodyRead)
+        {
+            Assert.Same(failure, exception.InnerException);
+        }
+
         LogEntry entry = Assert.Single(logger.Entries);
         Assert.Equal(LogLevel.Debug, entry.Level);
         Assert.Equal("HIBP screening was canceled by the caller.", entry.Message);

@@ -53,6 +53,16 @@ public sealed class BlacklistPasswordHashBuilderTests
     }
 
     [Fact]
+    public void Create_WithOnlyEmptyEntries_ReturnsEmbeddedHashes()
+    {
+        FrozenSet<UInt128> hashes = BlacklistPasswordHashBuilder.Create(["", "", ""]);
+
+        Assert.Equal(1000, hashes.Count);
+        Assert.Contains(BlacklistPasswordHashBuilder.ComputeHash("password"), (IEnumerable<UInt128>)hashes);
+        Assert.DoesNotContain(BlacklistPasswordHashBuilder.ComputeHash(""), (IEnumerable<UInt128>)hashes);
+    }
+
+    [Fact]
     public void Create_DoesNotMutateEmbeddedHashes()
     {
         FrozenSet<UInt128> withAdditional = BlacklistPasswordHashBuilder.Create([CustomPassword]);

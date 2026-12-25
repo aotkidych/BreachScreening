@@ -27,7 +27,9 @@ internal sealed class BlacklistPasswordScreeningProvider : IPasswordScreeningPro
     private BlacklistPasswordScreeningProvider(BlacklistPasswordScreeningOptions options)
     {
         BlacklistPasswordScreeningOptionsValidator.Validate(options);
-        string[] passwords = options.AdditionalPasswords.ToArray();
+        string[] passwords = options.AdditionalPasswords
+            .Where(static password => password.Length > 0)
+            .ToArray();
         _hashes = BlacklistPasswordHashBuilder.Create(passwords);
     }
 
