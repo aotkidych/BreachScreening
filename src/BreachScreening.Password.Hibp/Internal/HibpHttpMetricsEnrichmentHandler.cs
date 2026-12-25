@@ -2,6 +2,9 @@ using System.Net.Http.Metrics;
 
 namespace BreachScreening.Password.Hibp.Internal;
 
+/// <summary>
+/// Adds the HIBP client-name tag to each outbound HTTP attempt's duration metric.
+/// </summary>
 internal sealed class HibpHttpMetricsEnrichmentHandler : DelegatingHandler
 {
     protected override Task<HttpResponseMessage> SendAsync(
@@ -10,8 +13,7 @@ internal sealed class HibpHttpMetricsEnrichmentHandler : DelegatingHandler
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        // Register per attempt: HttpMetricsEnrichmentContext consumes callbacks when the
-        // built-in metrics handler records the attempt, so retries need a fresh callback.
+        // One callback per attempt: HttpMetricsEnrichmentContext consumes it when recording.
         HttpMetricsEnrichmentContext.AddCallback(
             request,
             static context => context.AddCustomTag(

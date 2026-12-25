@@ -15,7 +15,8 @@ internal sealed class HibpOutboundRateLimiter : IDisposable
             return;
         }
 
-        HibpRateLimitingOptions rateLimiting = options.RateLimiting;
+        var rateLimiting = options.RateLimiting;
+
         _limiter = new TokenBucketRateLimiter(
             new TokenBucketRateLimiterOptions
             {
