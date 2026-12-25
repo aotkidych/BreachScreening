@@ -62,8 +62,9 @@ var result = await screeningService.ScreenAsync(
 `IPasswordScreeningProvider` marks a screening implementation that can be combined with others. `CompositePasswordScreeningService` implements `IPasswordScreeningService` and injects `IEnumerable<IPasswordScreeningProvider>`, invoking providers in registration order as a priority chain:
 
 - The first provider returning `Breached` or `NotBreached` is terminal; its result (including `Occurrences`) is returned immediately and later providers are not called.
-- Later providers are consulted only when earlier providers return `NotVerified`.
-- If every provider returns `NotVerified`, the first `NotVerified` result is returned so the Identity `NotVerifiedBehavior` policy still applies.
+- Later providers are consulted when earlier providers return `NotVerified` or `NoDecision`.
+- `NoDecision` is not a failure: it continues to the next provider without being recorded as the first `NotVerified`.
+- If providers return only `NoDecision` and/or `NotVerified`, the first `NotVerified` result is returned (so the Identity `NotVerifiedBehavior` policy still applies), or `NotBreached` when no provider reported a failure.
 - Caller cancellation and provider exceptions propagate; at least one provider must be registered or construction throws `ArgumentException`.
 
 With two providers registered as HIBP (`P1`) then `P2` (fallback):
@@ -174,7 +175,7 @@ public static IServiceCollection AddCustomPasswordScreening(
 Provider checklist:
 
 - Honor `cancellationToken` and return a non-null `PasswordScreeningResult`.
-- Return `Breached(occurrences)` or `NotBreached` when screening completes; return `NotVerified(failureReason)` for expected failures (missing file, DB unavailable, timeout, etc.) so fallback and Identity policy work.
+- Return `Breached(occurrences)` or `NotBreached` when screening completes; return `NotVerified(failureReason)` for expected failures (missing file, DB unavailable, timeout, etc.) so fallback and Identity policy work. A pre-check/deny-list provider that has no match can return `NoDecision` to let later providers decide without recording a failure.
 - Do not log or persist `context.Password`; hash locally before lookup.
 - Register with the lifetime that matches its dependencies; a singleton provider must not capture scoped services.
 - Registration order is priority order: before HIBP to short-circuit on `Breached` or `NotBreached`, after HIBP to act as fallback when HIBP returns `NotVerified`.

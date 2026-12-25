@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Added `PasswordScreeningStatus.NoDecision` (`3`) and `PasswordScreeningResult.NoDecision` so composer providers can abstain and let later providers decide without recording a failure; composite screening continues on `NoDecision`, preserves the first `NotVerified` failure reason, and returns `NotBreached` when all providers return `NoDecision`.
+
 ### Changed
 
 - Clarified that `HibpRangeCacheOptions.FailSafeMaxDuration` is the total cache lifetime from the last write or successful `304` revalidation, not an additional stale window after `Duration`; with the defaults, stale fallback is available for roughly 4 days after 72-hour freshness expires.

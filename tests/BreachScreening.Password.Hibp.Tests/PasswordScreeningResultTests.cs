@@ -15,6 +15,17 @@ public sealed class PasswordScreeningResultTests
         Assert.False(result.IsBreached);
     }
 
+    [Fact]
+    public void NoDecision_HasExpectedShape()
+    {
+        PasswordScreeningResult result = PasswordScreeningResult.NoDecision;
+
+        Assert.Equal(PasswordScreeningStatus.NoDecision, result.Status);
+        Assert.Equal(0, result.Occurrences);
+        Assert.Null(result.FailureReason);
+        Assert.False(result.IsBreached);
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]

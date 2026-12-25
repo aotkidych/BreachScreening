@@ -11,7 +11,7 @@ dotnet add package BreachScreening.Password
 ## What's included
 
 - `IPasswordScreeningService` and `IPasswordScreeningProvider`
-- `PasswordScreeningContext` and `PasswordScreeningResult` (`Breached`, `NotBreached`, `NotVerified`)
+- `PasswordScreeningContext` and `PasswordScreeningResult` (`Breached`, `NotBreached`, `NotVerified`, `NoDecision`)
 - Built-in provider composition registered as `IPasswordScreeningService` by the idempotent `AddPasswordScreening()` helper
 - Standard failure reasons such as `timeout`, `unavailable`, `rate_limited`, and `invalid_response`
 
@@ -45,8 +45,9 @@ if (result.Status == PasswordScreeningStatus.Breached)
 Providers run in registration order as a priority chain:
 
 - The first `Breached` or `NotBreached` result is terminal.
-- Later providers are consulted only when earlier providers return `NotVerified`.
-- If every provider returns `NotVerified`, the first `NotVerified` result is returned.
+- Later providers are consulted when earlier providers return `NotVerified` or `NoDecision`.
+- `NoDecision` continues without being recorded as a failure.
+- If every provider returns `NoDecision` and/or `NotVerified`, the first `NotVerified` result is returned, or `NotBreached` when no provider reported a failure.
 
 Register callers directly as `IPasswordScreeningProvider`, not as `IPasswordScreeningService`. Never log or persist plaintext passwords; hash locally before checking a store.
 

@@ -42,7 +42,7 @@ PasswordScreeningResult result = await screeningService.ScreenAsync(
 
 With `AddPasswordScreeningValidator<TUser>()` registered, ASP.NET Core Identity screens passwords during registration, password changes, password resets, and other password validation flows automatically.
 
-`AddHibpPasswordScreening` registers the HIBP provider as an `IPasswordScreeningProvider` and ensures the default `IPasswordScreeningService` composite is available. Custom providers implement `IPasswordScreeningProvider`, register themselves in DI, and may call `AddPasswordScreening()` (idempotent); providers run in registration order as a priority chain, where the first `Breached` or `NotBreached` result is terminal and later providers are consulted only after `NotVerified`.
+`AddHibpPasswordScreening` registers the HIBP provider as an `IPasswordScreeningProvider` and ensures the default `IPasswordScreeningService` composite is available. Custom providers implement `IPasswordScreeningProvider`, register themselves in DI, and may call `AddPasswordScreening()` (idempotent); providers run in registration order as a priority chain, where the first `Breached` or `NotBreached` result is terminal and later providers are consulted after `NotVerified` or `NoDecision` (an abstention that is not treated as a failure).
 
 ## Supported Platforms
 

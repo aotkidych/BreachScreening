@@ -50,6 +50,54 @@ public sealed class CompositePasswordScreeningServiceTests
     }
 
     [Fact]
+    public async Task ScreenAsync_ContinuesAfterNoDecision_AndReturnsLaterResult()
+    {
+        var first = new StubProvider(PasswordScreeningResult.NoDecision);
+        var second = new StubProvider(PasswordScreeningResult.Breached(42));
+        var service = new CompositePasswordScreeningService([first, second]);
+
+        PasswordScreeningResult result = await service.ScreenAsync(
+            new PasswordScreeningContext(Password));
+
+        Assert.Equal(PasswordScreeningStatus.Breached, result.Status);
+        Assert.Equal(42, result.Occurrences);
+        Assert.Equal(1, first.CallCount);
+        Assert.Equal(1, second.CallCount);
+    }
+
+    [Fact]
+    public async Task ScreenAsync_DoesNotRecordNoDecisionAsFirstNotVerified_WhenLaterProviderFails()
+    {
+        PasswordScreeningResult unavailable =
+            PasswordScreeningResult.NotVerified(PasswordScreeningFailureReasons.Unavailable);
+        var first = new StubProvider(PasswordScreeningResult.NoDecision);
+        var second = new StubProvider(unavailable);
+        var service = new CompositePasswordScreeningService([first, second]);
+
+        PasswordScreeningResult result = await service.ScreenAsync(
+            new PasswordScreeningContext(Password));
+
+        Assert.Same(unavailable, result);
+        Assert.Equal(1, first.CallCount);
+        Assert.Equal(1, second.CallCount);
+    }
+
+    [Fact]
+    public async Task ScreenAsync_ReturnsNotBreached_WhenAllProvidersReturnNoDecision()
+    {
+        var first = new StubProvider(PasswordScreeningResult.NoDecision);
+        var second = new StubProvider(PasswordScreeningResult.NoDecision);
+        var service = new CompositePasswordScreeningService([first, second]);
+
+        PasswordScreeningResult result = await service.ScreenAsync(
+            new PasswordScreeningContext(Password));
+
+        Assert.Same(PasswordScreeningResult.NotBreached, result);
+        Assert.Equal(1, first.CallCount);
+        Assert.Equal(1, second.CallCount);
+    }
+
+    [Fact]
     public async Task ScreenAsync_ReturnsFirstNotVerified_WhenAllProvidersAreNotVerified()
     {
         PasswordScreeningResult unavailable =

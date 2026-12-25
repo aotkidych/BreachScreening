@@ -16,5 +16,12 @@ public enum PasswordScreeningStatus
     /// <summary>
     /// Screening completed and the password was found in one or more known breaches.
     /// </summary>
-    Breached = 2
+    Breached = 2,
+
+    /// <summary>
+    /// The provider made no decision for this password (for example, a deny-list provider
+    /// found no match). Composite screening continues to later providers. This status is not
+    /// a failure and must not be returned by the final <see cref="IPasswordScreeningService"/>.
+    /// </summary>
+    NoDecision = 3
 }

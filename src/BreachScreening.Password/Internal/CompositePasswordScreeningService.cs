@@ -8,9 +8,14 @@ namespace BreachScreening.Password.Internal;
 /// Providers are invoked in registration order as a priority chain: the first provider
 /// returning <see cref="PasswordScreeningStatus.Breached"/> or
 /// <see cref="PasswordScreeningStatus.NotBreached"/> result is returned immediately.
-/// Later providers are consulted only when earlier providers return
-/// <see cref="PasswordScreeningStatus.NotVerified"/>. If every provider returns
-/// <see cref="PasswordScreeningStatus.NotVerified"/>, the first failure result is returned.
+/// <see cref="PasswordScreeningStatus.NoDecision"/> continues to the next provider without
+/// recording a failure. Later providers are consulted only when earlier providers return
+/// <see cref="PasswordScreeningStatus.NotVerified"/> or
+/// <see cref="PasswordScreeningStatus.NoDecision"/>. If every provider returns
+/// <see cref="PasswordScreeningStatus.NotVerified"/> or
+/// <see cref="PasswordScreeningStatus.NoDecision"/>, the first
+/// <see cref="PasswordScreeningStatus.NotVerified"/> result is returned, or
+/// <see cref="PasswordScreeningStatus.NotBreached"/> when no provider reported a failure.
 /// </remarks>
 internal sealed class CompositePasswordScreeningService : IPasswordScreeningService
 {
@@ -65,6 +70,8 @@ internal sealed class CompositePasswordScreeningService : IPasswordScreeningServ
                     return result;
                 case PasswordScreeningStatus.NotVerified:
                     firstNotVerified ??= result;
+                    break;
+                case PasswordScreeningStatus.NoDecision:
                     break;
                 case PasswordScreeningStatus.NotBreached:
                     return result;

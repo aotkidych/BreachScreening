@@ -1,4 +1,6 @@
 #nullable enable
 BreachScreening.Password.IPasswordScreeningProvider
 BreachScreening.Password.PasswordScreeningServiceCollectionExtensions
+static BreachScreening.Password.PasswordScreeningResult.NoDecision.get -> BreachScreening.Password.PasswordScreeningResult!
+BreachScreening.Password.PasswordScreeningStatus.NoDecision = 3 -> BreachScreening.Password.PasswordScreeningStatus
 static BreachScreening.Password.PasswordScreeningServiceCollectionExtensions.AddPasswordScreening(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!

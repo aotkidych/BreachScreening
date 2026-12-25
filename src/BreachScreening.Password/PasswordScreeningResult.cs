@@ -31,6 +31,13 @@ public sealed class PasswordScreeningResult
     public static PasswordScreeningResult NotBreached { get; } =
         new(PasswordScreeningStatus.NotBreached, 0, failureReason: null);
 
+    /// <summary>
+    /// Result returned by a provider that has no decision for the password (for example,
+    /// a deny-list provider found no match). Composite screening continues to later providers.
+    /// </summary>
+    public static PasswordScreeningResult NoDecision { get; } =
+        new(PasswordScreeningStatus.NoDecision, 0, failureReason: null);
+
     public static PasswordScreeningResult NotVerified(string failureReason)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(failureReason);
