@@ -39,6 +39,43 @@ public sealed class BlacklistPasswordScreeningOptionsValidatorTests
     }
 
     [Fact]
+    public void Validate_ReturnsSuccess_WhenAdditionalPasswordsAreAtMaximum()
+    {
+        var validator = new BlacklistPasswordScreeningOptionsValidator();
+        var options = new BlacklistPasswordScreeningOptions
+        {
+            AdditionalPasswords = Enumerable.Repeat("", BlacklistPasswordScreeningOptions.MaxAdditionalPasswords)
+        };
+
+        ValidateOptionsResult result = validator.Validate(null, options);
+
+        Assert.True(result.Succeeded);
+        Assert.False(result.Failed);
+    }
+
+    [Fact]
+    public void Validate_ReturnsFailed_WhenAdditionalPasswordsExceedMaximum()
+    {
+        var validator = new BlacklistPasswordScreeningOptionsValidator();
+        var options = new BlacklistPasswordScreeningOptions
+        {
+            AdditionalPasswords = Enumerable.Repeat(
+                "safe",
+                BlacklistPasswordScreeningOptions.MaxAdditionalPasswords + 1)
+        };
+
+        ValidateOptionsResult result = validator.Validate(null, options);
+
+        Assert.True(result.Failed);
+        Assert.False(result.Succeeded);
+        string message = Assert.IsType<string>(result.FailureMessage);
+        Assert.Contains(
+            $"AdditionalPasswords must not contain more than " +
+            $"{BlacklistPasswordScreeningOptions.MaxAdditionalPasswords} entries.",
+            message);
+    }
+
+    [Fact]
     public void Validate_ReturnsFailed_WhenOptionsIsNull()
     {
         var validator = new BlacklistPasswordScreeningOptionsValidator();
@@ -133,6 +170,22 @@ public sealed class BlacklistPasswordScreeningOptionsValidatorTests
         };
 
         ArgumentException exception = Assert.Throws<ArgumentException>(
+            () => BlacklistPasswordScreeningOptionsValidator.Validate(options));
+
+        Assert.Equal("AdditionalPasswords", exception.ParamName);
+    }
+
+    [Fact]
+    public void StaticValidate_ThrowsArgumentOutOfRangeException_WhenAdditionalPasswordsExceedMaximum()
+    {
+        var options = new BlacklistPasswordScreeningOptions
+        {
+            AdditionalPasswords = Enumerable.Repeat(
+                "safe",
+                BlacklistPasswordScreeningOptions.MaxAdditionalPasswords + 1)
+        };
+
+        ArgumentOutOfRangeException exception = Assert.Throws<ArgumentOutOfRangeException>(
             () => BlacklistPasswordScreeningOptionsValidator.Validate(options));
 
         Assert.Equal("AdditionalPasswords", exception.ParamName);

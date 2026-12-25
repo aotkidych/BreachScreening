@@ -19,7 +19,10 @@ internal static class BlacklistPasswordHashBuilder
             return EmbeddedHashes;
         }
 
-        var hashes = new HashSet<string>(EmbeddedHashes, StringComparer.Ordinal);
+        var hashes = new HashSet<string>(
+            EmbeddedHashes.Count + passwords.Length,
+            StringComparer.Ordinal);
+        hashes.UnionWith(EmbeddedHashes);
         foreach (string password in passwords)
         {
             if (password.Length > 0)

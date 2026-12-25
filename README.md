@@ -70,6 +70,8 @@ builder.Services.AddHibpPasswordScreening(options =>
 
 A blacklist match returns `Breached(1)` without calling HIBP, the cache, or the rate limiter; a blacklist miss returns `NoDecision` so HIBP runs. Reversing the two registration calls does not change this behavior.
 
+`AdditionalPasswords` expects plaintext text passwords from open-source/common-password wordlists; do not pre-hash them or pass HIBP-style `hash:count` lines because the provider hashes them locally.
+
 ## Supported Platforms
 
 All packages target `net10.0`. `BreachScreening.Password.AspNetCore.Identity` also requires the `Microsoft.AspNetCore.App` framework reference.

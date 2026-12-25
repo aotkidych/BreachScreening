@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Added `PasswordScreeningStatus.NoDecision` (`3`) and `PasswordScreeningResult.NoDecision` so composer providers can abstain and let later providers decide without recording a failure; composite screening continues on `NoDecision`, preserves the first `NotVerified` failure reason, and returns `NotBreached` when all providers return `NoDecision`.
-- Added `BreachScreening.Password.Blacklist` package with 1,000 embedded HMAC-SHA256 common-password hashes as generated C# data (no plaintext), `BreachScreening.Password` compatibility via `AddBlacklistPasswordScreening()`, optional `BlacklistPasswordScreeningOptions`/additional-password configuration with `IValidateOptions` and `ValidateOnStart`, provider priority via `IPasswordScreeningProvider.Order` and `PasswordScreeningProviderOrders` constants making blacklist first regardless of registration order, and `Breached(1)`/`NoDecision` semantics; wired into unit/integration tests, package smoke, trim analysis, and the MVC sample.
+- Added `BreachScreening.Password.Blacklist` package with 1,000 embedded HMAC-SHA256 common-password hashes as generated C# data (no plaintext), `BreachScreening.Password` compatibility via `AddBlacklistPasswordScreening()`, optional `BlacklistPasswordScreeningOptions`/additional-password configuration (up to 100,000 entries) with `IValidateOptions` and `ValidateOnStart`, provider priority via `IPasswordScreeningProvider.Order` and `PasswordScreeningProviderOrders` constants making blacklist first regardless of registration order, and `Breached(1)`/`NoDecision` semantics; wired into unit/integration tests, package smoke, trim analysis, and the MVC sample.
 
 ### Changed
 

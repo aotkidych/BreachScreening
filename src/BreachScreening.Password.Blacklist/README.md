@@ -51,7 +51,7 @@ builder.Services.AddHibpPasswordScreening(options =>
 - Blacklist miss: returns `NoDecision`; the next registered provider (here HIBP) runs.
 - Other providers keep their relative registration order; only the blacklist provider uses `PasswordScreeningProviderOrders.First` to run first.
 
-`BlacklistPasswordScreeningOptions.AdditionalPasswords` adds extra plaintext passwords to block alongside the embedded 1,000-entry list. Options are validated at startup and when the provider is resolved; only hashes are retained by the provider. Empty entries are ignored. Call `AddBlacklistPasswordScreening()` when no additional passwords are needed.
+`BlacklistPasswordScreeningOptions.AdditionalPasswords` adds extra plaintext passwords to block alongside the embedded 1,000-entry list. Provide plaintext text passwords—for example, entries from open-source common-password wordlists; do not pre-hash them or pass HIBP-style `hash:count` lines, because the provider validates and HMAC-SHA256 hashes them locally. Options are validated at startup and when the provider is resolved; each entry must be non-null and at most `PasswordScreeningContext.MaxPasswordLength` characters, and up to `BlacklistPasswordScreeningOptions.MaxAdditionalPasswords` (`100,000`) entries are allowed. Only hashes are retained by the provider, though the configured options object holds the supplied plaintext strings. Empty entries are ignored. Call `AddBlacklistPasswordScreening()` when no additional passwords are needed.
 
 ## Embedded list
 

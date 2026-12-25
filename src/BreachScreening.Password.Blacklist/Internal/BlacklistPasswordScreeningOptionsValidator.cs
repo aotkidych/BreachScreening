@@ -45,6 +45,14 @@ internal sealed class BlacklistPasswordScreeningOptionsValidator
         int index = 0;
         foreach (string password in additionalPasswords)
         {
+            if (index >= BlacklistPasswordScreeningOptions.MaxAdditionalPasswords)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(BlacklistPasswordScreeningOptions.AdditionalPasswords),
+                    $"AdditionalPasswords must not contain more than " +
+                    $"{BlacklistPasswordScreeningOptions.MaxAdditionalPasswords} entries.");
+            }
+
             ValidateAdditionalPassword(password, index);
             index++;
         }

@@ -6,10 +6,16 @@ namespace BreachScreening.Password.Blacklist;
 public sealed class BlacklistPasswordScreeningOptions
 {
     /// <summary>
+    /// Maximum number of additional passwords accepted in <see cref="AdditionalPasswords"/>.
+    /// </summary>
+    public const int MaxAdditionalPasswords = 100_000;
+
+    /// <summary>
     /// Additional plaintext passwords to block in addition to the embedded common-password list.
     /// Defaults to an empty sequence. Each entry must be non-null and at most
     /// <see cref="PasswordScreeningContext.MaxPasswordLength"/> characters; empty entries are ignored.
-    /// Only hashes are retained by the provider.
+    /// At most <see cref="MaxAdditionalPasswords"/> entries may be supplied. Only hashes are retained
+    /// by the provider.
     /// </summary>
     public IEnumerable<string> AdditionalPasswords { get; set; } = Array.Empty<string>();
 }

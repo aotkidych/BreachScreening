@@ -1,5 +1,6 @@
 #nullable enable
 BreachScreening.Password.Blacklist.BlacklistPasswordScreeningOptions
+const BreachScreening.Password.Blacklist.BlacklistPasswordScreeningOptions.MaxAdditionalPasswords = 100000 -> int
 BreachScreening.Password.Blacklist.BlacklistPasswordScreeningOptions.BlacklistPasswordScreeningOptions() -> void
 BreachScreening.Password.Blacklist.BlacklistPasswordScreeningOptions.AdditionalPasswords.get -> System.Collections.Generic.IEnumerable<string!>!
 BreachScreening.Password.Blacklist.BlacklistPasswordScreeningOptions.AdditionalPasswords.set -> void
