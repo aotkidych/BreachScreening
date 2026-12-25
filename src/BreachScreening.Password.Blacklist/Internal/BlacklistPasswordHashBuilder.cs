@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Collections.Frozen;
+using System.IO.Hashing;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -8,6 +9,8 @@ namespace BreachScreening.Password.Blacklist.Internal;
 internal static class BlacklistPasswordHashBuilder
 {
     private static readonly FrozenSet<UInt128> EmbeddedHashes = LoadEmbeddedHashes();
+    private static readonly int MaxPasswordByteCount =
+        Encoding.UTF8.GetMaxByteCount(PasswordScreeningContext.MaxPasswordLength);
 
     public static FrozenSet<UInt128> Create(string[] passwords)
     {
@@ -20,6 +23,13 @@ internal static class BlacklistPasswordHashBuilder
         hashes.UnionWith(EmbeddedHashes);
         foreach (string password in passwords)
         {
+            if (password.Length > PasswordScreeningContext.MaxPasswordLength)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(password),
+                    $"Password must not exceed {PasswordScreeningContext.MaxPasswordLength} characters.");
+            }
+
             if (password.Length > 0)
             {
                 hashes.Add(ComputeHash(password));
@@ -31,24 +41,23 @@ internal static class BlacklistPasswordHashBuilder
 
     public static UInt128 ComputeHash(string password)
     {
-        byte[] passwordBytes = Encoding.UTF8.GetBytes(password);
-        byte[] digest;
+        ArgumentNullException.ThrowIfNull(password);
+        if (password.Length > PasswordScreeningContext.MaxPasswordLength)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(password),
+                $"Password must not exceed {PasswordScreeningContext.MaxPasswordLength} characters.");
+        }
+
+        Span<byte> passwordBytes = stackalloc byte[MaxPasswordByteCount];
         try
         {
-            digest = SHA256.HashData(passwordBytes);
+            int passwordByteCount = Encoding.UTF8.GetBytes(password.AsSpan(), passwordBytes);
+            return XxHash128.HashToUInt128(passwordBytes[..passwordByteCount]);
         }
         finally
         {
             CryptographicOperations.ZeroMemory(passwordBytes);
-        }
-
-        try
-        {
-            return BinaryPrimitives.ReadUInt128BigEndian(digest.AsSpan(0, 16));
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(digest);
         }
     }
 

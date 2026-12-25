@@ -32,7 +32,7 @@ flowchart TB
 |---|---|---|
 | `BreachScreening.Password` | Core contracts, context, result, failure reasons, composite provider orchestration | `Microsoft.Extensions.DependencyInjection.Abstractions` |
 | `BreachScreening.Password.Hibp` | HIBP provider (`IPasswordScreeningProvider`), hashing, rate limiting, provider metrics | Core |
-| `BreachScreening.Password.Blacklist` | Embedded 128-bit truncated SHA-256 common-password pre-check (`IPasswordScreeningProvider`), returning `Breached` on match and `NoDecision` on miss | Core |
+| `BreachScreening.Password.Blacklist` | Embedded 128-bit XxHash128 common-password pre-check (`IPasswordScreeningProvider`), returning `Breached` on match and `NoDecision` on miss | Core |
 | `BreachScreening.Password.Hibp.Cache` | Optional cache handler and cache metrics | Hibp, FusionCache |
 | `BreachScreening.Password.AspNetCore.Identity` | Identity password validator and policies | Core, `Microsoft.AspNetCore.App` |
 
@@ -185,7 +185,7 @@ Provider checklist:
 
 ### Common-password blacklist pre-check
 
-`BreachScreening.Password.Blacklist` embeds 1,000 truncated SHA-256 (128-bit) hashes of the most common passwords as generated C# base64 data (no plaintext). Its provider uses `Order = PasswordScreeningProviderOrders.First`, so the composite runs it before HIBP and other providers regardless of registration order; common passwords short-circuit HIBP, the cache, and the rate limiter:
+`BreachScreening.Password.Blacklist` embeds 1,000 XxHash128 (128-bit) hashes of the most common passwords as generated C# base64 data (no plaintext). Its provider uses `Order = PasswordScreeningProviderOrders.First`, so the composite runs it before HIBP and other providers regardless of registration order; common passwords short-circuit HIBP, the cache, and the rate limiter:
 
 ```csharp
 using BreachScreening.Password.Blacklist;
@@ -201,12 +201,12 @@ builder.Services.AddHibpPasswordScreening(options =>
 
 - Match → `PasswordScreeningResult.Breached(1)` (`Occurrences` is a local presence indicator, not a breach count).
 - Miss → `PasswordScreeningResult.NoDecision`, so later providers run.
-- Exact UTF-8, case-sensitive matching without trimming or Unicode normalization; hashes are zeroed after lookup.
-- Uses truncated SHA-256 (first 128 bits) without a key; the embedded list is derived from SecLists `Pwdb_top-1000.txt` (see the package's `THIRD-PARTY-NOTICES.md`).
-- Additional passwords can be configured via `AddBlacklistPasswordScreening(Action<BlacklistPasswordScreeningOptions>)`; entries are expected as plaintext text passwords from open-source/common-password wordlists—not pre-hashed values or HIBP-style `hash:count` lines—because the provider hashes them locally with truncated SHA-256 (first 128 bits). Entries must be non-null and at most `PasswordScreeningContext.MaxPasswordLength` characters, at most `BlacklistPasswordScreeningOptions.MaxAdditionalPasswords` (`1,000,000`) entries are allowed, empty entries are ignored, and only hashes are retained by the provider (the configured options object holds the supplied plaintext strings). Options are validated by `BlacklistPasswordScreeningOptionsValidator` (`IValidateOptions<BlacklistPasswordScreeningOptions>`) on startup via `ValidateOnStart` and when the provider resolves its options.
+- Exact UTF-8, case-sensitive matching without trimming or Unicode normalization; temporary password bytes are zeroed after hashing.
+- Uses unkeyed XxHash128; the embedded list is derived from SecLists `Pwdb_top-1000.txt` (see the package's `THIRD-PARTY-NOTICES.md`).
+- Additional passwords can be configured via `AddBlacklistPasswordScreening(Action<BlacklistPasswordScreeningOptions>)`; entries are expected as plaintext text passwords from open-source/common-password wordlists—not pre-hashed values or HIBP-style `hash:count` lines—because the provider hashes them locally with XxHash128 (128-bit). Entries must be non-null and at most `PasswordScreeningContext.MaxPasswordLength` characters, at most `BlacklistPasswordScreeningOptions.MaxAdditionalPasswords` (`1,000,000`) entries are allowed, empty entries are ignored, and only hashes are retained by the provider (the configured options object holds the supplied plaintext strings). Options are validated by `BlacklistPasswordScreeningOptionsValidator` (`IValidateOptions<BlacklistPasswordScreeningOptions>`) on startup via `ValidateOnStart` and when the provider resolves its options.
 - If used alone, a miss returns `NotBreached`, meaning "not found in the configured local blacklist," not "checked against all known breaches."
 
-Memory sizing for the lookup set (`HashSet<UInt128>`, 16-byte hashes stored inline; approximate, excluding plaintext strings held by the caller/options):
+Memory sizing for the lookup set (`FrozenSet<UInt128>`, 16-byte hashes stored inline; approximate, excluding plaintext strings held by the caller/options):
 
 | Additional passwords | Hash set memory |
 |---:|---:|

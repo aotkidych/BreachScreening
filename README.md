@@ -16,7 +16,7 @@ The HIBP provider uses the [Have I Been Pwned Pwned Passwords API](https://havei
 - **Provider-agnostic core** — the screening contract is independent of the breach data source; multiple `IPasswordScreeningProvider` implementations compose in order via `CompositePasswordScreeningService`.
 - **ASP.NET Core Identity integration** — validates new and changed passwords through `IPasswordValidator<TUser>`.
 - **Configurable unavailable policy** — fail open (`Allow`), fail closed (`Reject`), or allow with `AllowAndRequireChange`.
-- **Local common-password pre-check** — optional embedded 128-bit SHA-256 blacklist rejects the most common passwords without calling HIBP.
+- **Local common-password pre-check** — optional embedded 128-bit XxHash128 blacklist rejects the most common passwords without calling HIBP.
 - **Optional response caching** — FusionCache-based range caching with fresh-hit serving, stale conditional revalidation, and stale fallback.
 - **Resilient HTTP** — built-in outbound rate limiting, automatic response decompression, and host-configurable retries and timeouts.
 - **Observable** — `System.Diagnostics.Metrics` metrics and standard `ILogger<T>` logging, collected only when the host subscribes.
@@ -96,7 +96,7 @@ Release history is tracked in [CHANGELOG.md](https://github.com/aotkidych/Breach
 | `BreachScreening.Password` | Provider-agnostic contracts, context, results, failure reasons, and composite provider orchestration | [NuGet](https://www.nuget.org/packages/BreachScreening.Password/) |
 | `BreachScreening.Password.Hibp` | HIBP Pwned Passwords provider (`IPasswordScreeningProvider`) using k-anonymity, rate limiting, and metrics | [NuGet](https://www.nuget.org/packages/BreachScreening.Password.Hibp/) |
 | `BreachScreening.Password.Hibp.Cache` | Optional FusionCache caching handler and cache metrics | [NuGet](https://www.nuget.org/packages/BreachScreening.Password.Hibp.Cache/) |
-| `BreachScreening.Password.Blacklist` | Embedded 128-bit truncated SHA-256 common-password pre-check provider returning `Breached` on match and `NoDecision` on miss | [NuGet](https://www.nuget.org/packages/BreachScreening.Password.Blacklist/) |
+| `BreachScreening.Password.Blacklist` | Embedded 128-bit XxHash128 common-password pre-check provider returning `Breached` on match and `NoDecision` on miss | [NuGet](https://www.nuget.org/packages/BreachScreening.Password.Blacklist/) |
 | `BreachScreening.Password.AspNetCore.Identity` | ASP.NET Core Identity `IPasswordValidator<TUser>` integration and policies | [NuGet](https://www.nuget.org/packages/BreachScreening.Password.AspNetCore.Identity/) |
 
 The repository also contains a manual MVC sample in [samples/BreachScreening.Password.AspNetCore.Identity.Mvc](https://github.com/aotkidych/BreachScreening/tree/main/samples/BreachScreening.Password.AspNetCore.Identity.Mvc).
