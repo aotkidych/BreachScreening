@@ -5,10 +5,13 @@ namespace BreachScreening.Password.Hibp.Cache.Tests;
 /// <summary>
 /// Streams a short prefix and then throws, simulating a transport failure mid-response.
 /// </summary>
-internal sealed class FailingReadStream(Exception exception) : Stream
+internal sealed class FailingReadStream(Exception exception, byte[]? prefix = null) : Stream
 {
-    private static readonly byte[] Prefix = Encoding.UTF8.GetBytes("Alpha:0\r\n");
+    private static readonly byte[] DefaultPrefix = Encoding.UTF8.GetBytes("Alpha:0\r\n");
+    private readonly byte[] _prefix = prefix ?? DefaultPrefix;
     private int _offset;
+
+    public bool IsDisposed { get; private set; }
 
     public override bool CanRead => true;
 
@@ -31,23 +34,29 @@ internal sealed class FailingReadStream(Exception exception) : Stream
     public override int Read(byte[] buffer, int offset, int count) =>
         ReadCore(buffer.AsSpan(offset, count));
 
-    public override ValueTask<int> ReadAsync(
+    public override async ValueTask<int> ReadAsync(
         Memory<byte> buffer,
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return ValueTask.FromResult(ReadCore(buffer.Span));
+        if (_offset < _prefix.Length)
+        {
+            int count = Math.Min(buffer.Length, _prefix.Length - _offset);
+            _prefix.AsSpan(_offset, count).CopyTo(buffer.Span);
+            _offset += count;
+            return count;
+        }
+
+        await Task.Yield();
+        throw exception;
     }
 
     public override Task<int> ReadAsync(
         byte[] buffer,
         int offset,
         int count,
-        CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(ReadCore(buffer.AsSpan(offset, count)));
-    }
+        CancellationToken cancellationToken) =>
+        ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
 
     public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
 
@@ -56,12 +65,18 @@ internal sealed class FailingReadStream(Exception exception) : Stream
     public override void Write(byte[] buffer, int offset, int count) =>
         throw new NotSupportedException();
 
+    protected override void Dispose(bool disposing)
+    {
+        IsDisposed = true;
+        base.Dispose(disposing);
+    }
+
     private int ReadCore(Span<byte> buffer)
     {
-        if (_offset < Prefix.Length)
+        if (_offset < _prefix.Length)
         {
-            int count = Math.Min(buffer.Length, Prefix.Length - _offset);
-            Prefix.AsSpan(_offset, count).CopyTo(buffer);
+            int count = Math.Min(buffer.Length, _prefix.Length - _offset);
+            _prefix.AsSpan(_offset, count).CopyTo(buffer);
             _offset += count;
             return count;
         }

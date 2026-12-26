@@ -31,7 +31,18 @@ jobs:
         run: dotnet build BreachScreening.slnx --configuration Release --no-restore
 
       - name: Test
-        run: dotnet test BreachScreening.slnx --configuration Release --no-build
+        run: dotnet test BreachScreening.slnx --configuration Release --no-build --collect:"XPlat Code Coverage" --results-directory artifacts/coverage
+
+      - name: Check coverage
+        shell: pwsh
+        run: ./eng/check-coverage.ps1 -CoveragePath artifacts/coverage
+
+      - name: Upload coverage
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage
+          path: artifacts/coverage/**/coverage.cobertura.xml
+          if-no-files-found: error
 
       - name: Trim and AOT analysis
         run: dotnet publish eng/trim-analysis/BreachScreening.TrimAnalysis.csproj --configuration Release --runtime linux-x64 --self-contained true --output artifacts/trim

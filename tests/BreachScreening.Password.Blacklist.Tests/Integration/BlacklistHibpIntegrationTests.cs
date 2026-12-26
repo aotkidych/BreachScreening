@@ -10,6 +10,8 @@ public sealed class BlacklistHibpIntegrationTests
     private const string BlockedPassword = "password";
     private const string SafePassword = "BreachScreening-Safe-Not-In-Top-1000-2026!";
     private const string Sha1Suffix = "1E4C9B93F3F0682250B6CF8331B7EE68FD8";
+    private const string SafeSha1Prefix = "F484C";
+    private const string SafeSha1Suffix = "01874E70543181FCC7549A11F5E531A38E8";
 
     [Fact]
     public async Task ScreenAsync_BlocksCommonPassword_WithoutCallingHibp()
@@ -59,7 +61,27 @@ public sealed class BlacklistHibpIntegrationTests
     }
 
     [Fact]
-    public async Task ScreenAsync_ContinuesToHibp_WhenPasswordIsNotInBlacklist()
+    public async Task ScreenAsync_ContinuesToHibpAndReturnsBreach_WhenPasswordIsNotInBlacklist()
+    {
+        var handler = new StubHttpMessageHandler(() => Ok($"{SafeSha1Suffix}:7"));
+        await using ServiceProvider provider = CreateProvider(handler);
+        IPasswordScreeningService service = provider.GetRequiredService<IPasswordScreeningService>();
+
+        PasswordScreeningResult result = await service.ScreenAsync(
+            new PasswordScreeningContext(SafePassword));
+
+        Assert.Equal(PasswordScreeningStatus.Breached, result.Status);
+        Assert.Equal(7, result.Occurrences);
+        Assert.Null(result.FailureReason);
+        Assert.Equal(1, handler.CallCount);
+        Uri requestUri = Assert.Single(handler.RequestUris)!;
+        Assert.Equal(
+            $"https://api.pwnedpasswords.com/range/{SafeSha1Prefix}",
+            requestUri.AbsoluteUri);
+    }
+
+    [Fact]
+    public async Task ScreenAsync_ReturnsNotBreached_WhenPasswordIsNotInBlacklistAndHibpHasNoMatch()
     {
         var handler = new StubHttpMessageHandler(() => Ok($"{Sha1Suffix}:3"));
         await using ServiceProvider provider = CreateProvider(handler);
@@ -70,6 +92,10 @@ public sealed class BlacklistHibpIntegrationTests
 
         Assert.Equal(PasswordScreeningStatus.NotBreached, result.Status);
         Assert.Equal(1, handler.CallCount);
+        Uri requestUri = Assert.Single(handler.RequestUris)!;
+        Assert.Equal(
+            $"https://api.pwnedpasswords.com/range/{SafeSha1Prefix}",
+            requestUri.AbsoluteUri);
     }
 
     [Fact]
@@ -138,11 +164,14 @@ public sealed class BlacklistHibpIntegrationTests
     {
         public int CallCount { get; private set; }
 
+        public List<Uri?> RequestUris { get; } = [];
+
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
             CancellationToken cancellationToken)
         {
             CallCount++;
+            RequestUris.Add(request.RequestUri);
             return Task.FromResult(respond());
         }
     }

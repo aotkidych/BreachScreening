@@ -12,6 +12,7 @@ namespace BreachScreening.Password.AspNetCore.Identity.Mvc.Tests;
 public sealed class SampleMvcHttpTests
 {
     private const string BreachedPassword = "password";
+    private const string NonBlacklistedBreachedPassword = "Hibp-Breached-Not-Common-2026!";
     private const string SafePassword = "correct-horse-battery-staple";
     private const string NewSafePassword = "another-safe-password";
     private const string BreachedMessage = "This password has appeared in a known data breach.";
@@ -48,6 +49,35 @@ public sealed class SampleMvcHttpTests
 
         using HttpResponseMessage home = await client.GetAsync("/");
         AssertRedirect(home, "/Account/Login");
+    }
+
+    [Fact]
+    public async Task Register_WithNonBlacklistedBreachedPassword_FlowsThroughHibpCacheAndIdentity()
+    {
+        using var factory = new SampleWebApplicationFactory();
+        using HttpClient client = CreateClient(factory);
+        string firstEmail = NewEmail();
+        string secondEmail = NewEmail();
+
+        using HttpResponseMessage first = await SubmitFormFromPathAsync(
+            client,
+            "/Account/Register",
+            "/Account/Register",
+            ("Email", firstEmail),
+            ("Password", NonBlacklistedBreachedPassword));
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        Assert.Contains(BreachedMessage, await first.Content.ReadAsStringAsync());
+        Assert.Equal(1, factory.Hibp.CallCount);
+
+        using HttpResponseMessage second = await SubmitFormFromPathAsync(
+            client,
+            "/Account/Register",
+            "/Account/Register",
+            ("Email", secondEmail),
+            ("Password", NonBlacklistedBreachedPassword));
+        Assert.Equal(HttpStatusCode.OK, second.StatusCode);
+        Assert.Contains(BreachedMessage, await second.Content.ReadAsStringAsync());
+        Assert.Equal(1, factory.Hibp.CallCount);
     }
 
     [Fact]

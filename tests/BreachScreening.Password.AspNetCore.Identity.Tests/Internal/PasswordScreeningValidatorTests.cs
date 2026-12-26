@@ -261,6 +261,29 @@ public sealed class PasswordScreeningValidatorTests
         Assert.Same(user, userState.LastUser);
     }
 
+    [Fact]
+    public async Task ValidateAsync_ClearsChangeRequiredThroughCustomUserStateAdapter_WhenNotBreachedAndConfiguredRequireChange()
+    {
+        const string password = "s3cret-unverified-password";
+        var service = new StubPasswordScreeningService(PasswordScreeningResult.NotBreached);
+        var options = Options.Create(new PasswordScreeningValidatorOptions
+        {
+            NotVerifiedBehavior = PasswordScreeningNotVerifiedBehavior.AllowAndRequireChange
+        });
+        var userState = new PlainUserState(changeRequired: true);
+        var user = new PlainUser();
+        var validator = new PasswordScreeningValidator<PlainUser>(
+            service,
+            options,
+            userState: userState);
+
+        IdentityResult result = await validator.ValidateAsync(null!, user, password);
+
+        Assert.True(result.Succeeded);
+        Assert.False(userState.ChangeRequired);
+        Assert.Same(user, userState.LastUser);
+    }
+
     [Theory]
     [InlineData(PasswordScreeningFailureReasons.Timeout)]
     [InlineData(PasswordScreeningFailureReasons.Unavailable)]
@@ -382,9 +405,9 @@ public sealed class PasswordScreeningValidatorTests
 
     private sealed class PlainUser;
 
-    private sealed class PlainUserState : IPasswordScreeningUserState<PlainUser>
+    private sealed class PlainUserState(bool changeRequired = false) : IPasswordScreeningUserState<PlainUser>
     {
-        public bool ChangeRequired { get; private set; }
+        public bool ChangeRequired { get; private set; } = changeRequired;
 
         public PlainUser? LastUser { get; private set; }
 

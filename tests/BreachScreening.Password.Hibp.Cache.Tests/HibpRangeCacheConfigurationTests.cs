@@ -240,12 +240,7 @@ public sealed class HibpRangeCacheConfigurationTests
                 HibpRangeCacheServiceCollectionExtensions.CalculateMemoryCacheSizeLimit(maxEntries);
             long lowWatermark = sizeLimit - (long)(sizeLimit * 0.05);
 
-            if (lowWatermark < maxEntries)
-            {
-                Assert.True(
-                    lowWatermark >= maxEntries,
-                    $"MaxEntries={maxEntries} produced SizeLimit={sizeLimit} and low watermark={lowWatermark}.");
-            }
+            Assert.True(lowWatermark >= maxEntries);
         }
     }
 

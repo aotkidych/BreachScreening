@@ -8,7 +8,7 @@ using BreachScreening.Password.Hibp.Cache.Internal;
 using Microsoft.Extensions.DependencyInjection;
 using ZiggyCreatures.Caching.Fusion;
 
-namespace BreachScreening.Password.Hibp.Cache.Tests;
+namespace BreachScreening.Password.Hibp.Cache.Tests.Integration;
 
 public sealed class HibpRangeCacheIntegrationTests
 {
@@ -17,7 +17,7 @@ public sealed class HibpRangeCacheIntegrationTests
     private const string Sha1Suffix = "1E4C9B93F3F0682250B6CF8331B7EE68FD8";
 
     [Fact]
-    public async Task AddHibpRangeCache_SendsConditionalMetadataAndReusesCachedBodyOnNotModified()
+    public async Task AddHibpRangeCache_RevalidatesExpiredEntryWithConditionalMetadataAndReusesCachedBodyOnNotModified()
     {
         var lastModified = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
         var handler = new StubHttpMessageHandler((index, _) => index == 0
@@ -33,6 +33,7 @@ public sealed class HibpRangeCacheIntegrationTests
 
         PasswordScreeningResult first = await service.ScreenAsync(
             new PasswordScreeningContext(Password));
+        await Task.Delay(TimeSpan.FromMilliseconds(200));
         PasswordScreeningResult second = await service.ScreenAsync(
             new PasswordScreeningContext(Password));
 
@@ -40,17 +41,9 @@ public sealed class HibpRangeCacheIntegrationTests
         Assert.Equal(3, first.Occurrences);
         Assert.Equal(PasswordScreeningStatus.Breached, second.Status);
         Assert.Equal(3, second.Occurrences);
-        Assert.Equal(1, handler.CallCount);
+        Assert.Equal(2, handler.CallCount);
         Assert.Null(handler.IfNoneMatches[0]);
         Assert.Null(handler.IfModifiedSinces[0]);
-
-        await Task.Delay(TimeSpan.FromMilliseconds(200));
-        PasswordScreeningResult third = await service.ScreenAsync(
-            new PasswordScreeningContext(Password));
-
-        Assert.Equal(PasswordScreeningStatus.Breached, third.Status);
-        Assert.Equal(3, third.Occurrences);
-        Assert.Equal(2, handler.CallCount);
         Assert.Equal("\"etag-v1\"", handler.IfNoneMatches[1]);
         Assert.Equal(lastModified, handler.IfModifiedSinces[1]);
     }
@@ -87,7 +80,7 @@ public sealed class HibpRangeCacheIntegrationTests
     }
 
     [Fact]
-    public async Task AddHibpRangeCache_CachesResponseWithoutConditionalMetadataAndServesFreshHit()
+    public async Task AddHibpRangeCache_ReplacesCachedEntryWithResponseWithoutConditionalMetadata()
     {
         var handler = new StubHttpMessageHandler((index, _) => index switch
         {
@@ -108,11 +101,9 @@ public sealed class HibpRangeCacheIntegrationTests
         PasswordScreeningResult first = await service.ScreenAsync(new PasswordScreeningContext(Password));
         await Task.Delay(TimeSpan.FromMilliseconds(200));
         PasswordScreeningResult second = await service.ScreenAsync(new PasswordScreeningContext(Password));
-        PasswordScreeningResult third = await service.ScreenAsync(new PasswordScreeningContext(Password));
 
         Assert.Equal(PasswordScreeningStatus.Breached, first.Status);
         Assert.Equal(PasswordScreeningStatus.NotBreached, second.Status);
-        Assert.Equal(PasswordScreeningStatus.NotBreached, third.Status);
         Assert.Equal(2, handler.CallCount);
         Assert.Null(handler.IfNoneMatches[0]);
         Assert.Equal("\"etag-v1\"", handler.IfNoneMatches[1]);

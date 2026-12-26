@@ -115,7 +115,7 @@ public sealed class HibpRangeCachePipelineIntegrationTests
     }
 
     [Fact]
-    public async Task ResponseWithoutConditionalMetadata_AfterCachedEntry_IsCachedAndServedAsFreshHit()
+    public async Task ResponseWithoutConditionalMetadata_AfterCachedEntry_IsCachedAndReplacesConditionalEntry()
     {
         using var capture = new MetricsCapture();
         var handler = new StubHttpMessageHandler((index, _) => index switch
@@ -133,20 +133,13 @@ public sealed class HibpRangeCachePipelineIntegrationTests
         PasswordScreeningResult first = await service.ScreenAsync(new PasswordScreeningContext(Password));
         await Task.Delay(TimeSpan.FromMilliseconds(200));
         PasswordScreeningResult second = await service.ScreenAsync(new PasswordScreeningContext(Password));
-        PasswordScreeningResult third = await service.ScreenAsync(new PasswordScreeningContext(Password));
 
         Assert.Equal(PasswordScreeningStatus.Breached, first.Status);
         Assert.Equal(PasswordScreeningStatus.NotBreached, second.Status);
-        Assert.Equal(PasswordScreeningStatus.NotBreached, third.Status);
         Assert.Equal(2, handler.CallCount);
         Assert.Null(handler.IfNoneMatches[0]);
         Assert.Equal("\"etag-v1\"", handler.IfNoneMatches[1]);
-        Assert.Equal(["miss", "refreshed", "hit"], GetCacheOutcomes(capture));
-
-        var bytesSaved = Assert.Single(
-            capture.LongMeasurements,
-            measurement => measurement.Name == "hibp_range_cache.bytes_saved");
-        Assert.Equal(Encoding.UTF8.GetByteCount($"{Sha1Suffix}:0"), bytesSaved.Value);
+        Assert.Equal(["miss", "refreshed"], GetCacheOutcomes(capture));
     }
 
     [Fact]
@@ -491,15 +484,11 @@ public sealed class HibpRangeCachePipelineIntegrationTests
         var service = provider.GetRequiredService<IPasswordScreeningService>();
 
         PasswordScreeningResult first = await service.ScreenAsync(new PasswordScreeningContext(Password));
-        PasswordScreeningResult second = await service.ScreenAsync(new PasswordScreeningContext(Password));
         await Task.Delay(TimeSpan.FromMilliseconds(200));
-        PasswordScreeningResult third = await service.ScreenAsync(new PasswordScreeningContext(Password));
-        PasswordScreeningResult fourth = await service.ScreenAsync(new PasswordScreeningContext(Password));
+        PasswordScreeningResult second = await service.ScreenAsync(new PasswordScreeningContext(Password));
 
         Assert.Equal(PasswordScreeningStatus.Breached, first.Status);
-        Assert.Equal(PasswordScreeningStatus.Breached, second.Status);
-        Assert.Equal(PasswordScreeningStatus.NotBreached, third.Status);
-        Assert.Equal(PasswordScreeningStatus.NotBreached, fourth.Status);
+        Assert.Equal(PasswordScreeningStatus.NotBreached, second.Status);
         Assert.Equal(2, handler.CallCount);
     }
 

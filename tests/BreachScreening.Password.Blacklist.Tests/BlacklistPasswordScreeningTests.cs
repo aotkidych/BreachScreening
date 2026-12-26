@@ -273,6 +273,24 @@ public sealed class BlacklistPasswordScreeningTests
     }
 
     [Fact]
+    public async Task AddBlacklistPasswordScreening_AdditionalPasswordAtMaximumLength_IsBlocked()
+    {
+        string password = new('a', PasswordScreeningContext.MaxPasswordLength);
+        var services = new ServiceCollection();
+        services.AddBlacklistPasswordScreening(options =>
+            options.AdditionalPasswords = new[] { password });
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        IPasswordScreeningService service = provider.GetRequiredService<IPasswordScreeningService>();
+
+        PasswordScreeningResult blocked = await service.ScreenAsync(
+            new PasswordScreeningContext(password));
+
+        Assert.Equal(PasswordScreeningStatus.Breached, blocked.Status);
+        Assert.Equal(1, blocked.Occurrences);
+    }
+
+    [Fact]
     public async Task AddBlacklistPasswordScreening_AdditionalPasswords_MatchExactCaseAndWhitespace()
     {
         const string mixedCase = "MiXeD-Case-Password-2026!";

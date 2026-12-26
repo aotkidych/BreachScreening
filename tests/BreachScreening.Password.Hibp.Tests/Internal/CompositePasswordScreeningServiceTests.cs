@@ -1,4 +1,5 @@
 using System.Net;
+using System.Reflection;
 using System.Text;
 using BreachScreening.Password.Hibp;
 using BreachScreening.Password.Internal;
@@ -182,6 +183,31 @@ public sealed class CompositePasswordScreeningServiceTests
 
         await Assert.ThrowsAsync<ArgumentNullException>(
             () => service.ScreenAsync(null!));
+    }
+
+    [Fact]
+    public async Task ScreenAsync_ThrowsInvalidOperationException_WhenProviderReturnsNullResult()
+    {
+        var service = new CompositePasswordScreeningService(
+            [new NullResultProvider()]);
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => service.ScreenAsync(new PasswordScreeningContext(Password)));
+
+        Assert.Contains(nameof(NullResultProvider), exception.Message);
+    }
+
+    [Fact]
+    public async Task ScreenAsync_ThrowsInvalidOperationException_WhenProviderReturnsUnsupportedStatus()
+    {
+        PasswordScreeningResult result = CreateResultWithUnsupportedStatus();
+        var service = new CompositePasswordScreeningService([new StubProvider(result)]);
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => service.ScreenAsync(new PasswordScreeningContext(Password)));
+
+        Assert.Contains("999", exception.Message);
+        Assert.Contains("unsupported status", exception.Message, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -382,6 +408,27 @@ public sealed class CompositePasswordScreeningServiceTests
             PasswordScreeningContext context,
             CancellationToken cancellationToken = default) =>
             Task.FromResult(PasswordScreeningResult.NotBreached);
+    }
+
+    private static PasswordScreeningResult CreateResultWithUnsupportedStatus()
+    {
+        ConstructorInfo constructor = typeof(PasswordScreeningResult).GetConstructor(
+            BindingFlags.Instance | BindingFlags.NonPublic,
+            binder: null,
+            types: [typeof(PasswordScreeningStatus), typeof(int), typeof(string)],
+            modifiers: null)
+            ?? throw new InvalidOperationException("PasswordScreeningResult constructor was not found.");
+
+        return (PasswordScreeningResult)constructor.Invoke(
+            [(PasswordScreeningStatus)999, 0, null]);
+    }
+
+    private sealed class NullResultProvider : IPasswordScreeningProvider
+    {
+        public Task<PasswordScreeningResult> ScreenAsync(
+            PasswordScreeningContext context,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<PasswordScreeningResult>(null!);
     }
 
     private sealed class StubProvider(PasswordScreeningResult result) : IPasswordScreeningProvider

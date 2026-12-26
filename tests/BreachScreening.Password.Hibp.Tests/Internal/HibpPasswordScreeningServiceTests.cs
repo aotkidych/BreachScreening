@@ -490,6 +490,67 @@ public sealed class HibpPasswordScreeningServiceTests
     }
 
     [Fact]
+    public async Task ScreenAsync_PropagatesMapperException_WhenMapperThrows()
+    {
+        var mapperException = new InvalidOperationException("mapper failed");
+        HibpPasswordScreeningOptions options = CreateOptions();
+        options.ExceptionFailureReasonMapper = _ => throw mapperException;
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => ScreenAsync(
+                respond: (_, _) => Task.FromException<HttpResponseMessage>(
+                    new NotSupportedException("custom failure")),
+                options: options));
+
+        Assert.Same(mapperException, exception);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task ScreenAsync_PropagatesOriginalException_WhenMapperReturnsNoFailureReason(string? mappedReason)
+    {
+        var original = new NotSupportedException("custom failure");
+        HibpPasswordScreeningOptions options = CreateOptions();
+        options.ExceptionFailureReasonMapper = _ => mappedReason;
+
+        var exception = await Assert.ThrowsAsync<NotSupportedException>(
+            () => ScreenAsync(
+                respond: (_, _) => Task.FromException<HttpResponseMessage>(original),
+                options: options));
+
+        Assert.Same(original, exception);
+    }
+
+    [Fact]
+    public async Task ScreenAsync_ThrowsOperationCanceledException_WhenMappedExceptionOccursAfterCallerCancellation()
+    {
+        var logger = new RecordingLogger<HibpPasswordScreeningService>();
+        using var cts = new CancellationTokenSource();
+        var failure = new NotSupportedException("mapped failure");
+        HibpPasswordScreeningOptions options = CreateOptions();
+        options.ExceptionFailureReasonMapper = _ => PasswordScreeningFailureReasons.Unavailable;
+
+        OperationCanceledException exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => ScreenAsync(
+                respond: (_, _) =>
+                {
+                    cts.Cancel();
+                    return Task.FromException<HttpResponseMessage>(failure);
+                },
+                options: options,
+                cancellationToken: cts.Token,
+                logger: logger));
+
+        Assert.Equal(cts.Token, exception.CancellationToken);
+        Assert.Same(failure, exception.InnerException);
+        LogEntry entry = Assert.Single(logger.Entries);
+        Assert.Equal(LogLevel.Debug, entry.Level);
+        Assert.Equal("HIBP screening was canceled by the caller.", entry.Message);
+    }
+
+    [Fact]
     public async Task ScreenAsync_LogsDebugAndRethrows_WhenCallerCancels()
     {
         var logger = new RecordingLogger<HibpPasswordScreeningService>();

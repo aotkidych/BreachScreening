@@ -76,6 +76,17 @@ public sealed class BlacklistPasswordHashBuilderTests
     }
 
     [Fact]
+    public void Create_AcceptsPasswordAtMaximumLength()
+    {
+        string password = new('a', PasswordScreeningContext.MaxPasswordLength);
+
+        FrozenSet<UInt128> hashes = BlacklistPasswordHashBuilder.Create([password]);
+
+        Assert.Equal(1001, hashes.Count);
+        Assert.Contains(BlacklistPasswordHashBuilder.ComputeHash(password), (IEnumerable<UInt128>)hashes);
+    }
+
+    [Fact]
     public void ComputeHash_ThrowsArgumentOutOfRangeException_WhenPasswordExceedsMaximumLength()
     {
         string tooLong = new('a', PasswordScreeningContext.MaxPasswordLength + 1);

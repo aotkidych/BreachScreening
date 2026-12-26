@@ -54,8 +54,16 @@ try {
     dotnet build BreachScreening.slnx --configuration Release --no-restore
     Assert-ExitCode 'Build'
 
-    dotnet test BreachScreening.slnx --configuration Release --no-build
+    $coverageOutput = Join-Path $repoRoot 'artifacts\coverage'
+    if (Test-Path $coverageOutput) {
+        Remove-Item $coverageOutput -Recurse -Force
+    }
+
+    dotnet test BreachScreening.slnx --configuration Release --no-build --collect:"XPlat Code Coverage" --results-directory $coverageOutput
     Assert-ExitCode 'Test'
+
+    & (Join-Path $PSScriptRoot 'check-coverage.ps1') -CoveragePath $coverageOutput
+    Assert-ExitCode 'Coverage check'
 
     $trimOutput = Join-Path ([System.IO.Path]::GetTempPath()) 'breach-screening-trim'
     try {

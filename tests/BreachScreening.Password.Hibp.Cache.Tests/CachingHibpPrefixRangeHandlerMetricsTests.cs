@@ -342,6 +342,59 @@ public sealed class CachingHibpPrefixRangeHandlerMetricsTests
         Assert.Equal(3, inner.CallCount);
     }
 
+    [Theory]
+    [InlineData("https://example.com/range/ABCDE?foo=bar")]
+    [InlineData("https://example.com/range/")]
+    [InlineData("https://example.com/range/ZZZZZ")]
+    [InlineData("https://example.com/range/0123456789ABCDEF0123456789ABCDEF01234567")]
+    public async Task SendAsync_RecordsBypassAndDoesNotCache_ForUnsupportedRangeUris(string requestUri)
+    {
+        using var capture = new MetricsCapture();
+        using var metrics = new HibpRangeCacheMetrics();
+        await using ServiceProvider provider = CreateProvider();
+        var inner = new StubHttpMessageHandler((_, _) => Ok(AlphaBody));
+        using var client = CreateClient(provider, inner, metrics);
+        var uri = new Uri(requestUri);
+
+        string firstBody = await SendAsync(client, uri);
+        string secondBody = await SendAsync(client, uri);
+
+        Assert.Equal(AlphaBody, firstBody);
+        Assert.Equal(AlphaBody, secondBody);
+        Assert.Equal(2, inner.CallCount);
+        List<(string Name, long Value, IReadOnlyDictionary<string, object?> Tags)> requests =
+            capture.LongMeasurements
+                .Where(m => m.Name == "hibp_range_cache.requests")
+                .ToList();
+        Assert.Equal(2, requests.Count);
+        Assert.All(requests, request => Assert.Equal("bypass", request.Tags["outcome"]));
+        Assert.DoesNotContain(
+            capture.LongMeasurements,
+            m => m.Name == "hibp_range_cache.bytes_saved");
+
+        IFusionCache cache = provider
+            .GetRequiredService<IFusionCacheProvider>()
+            .GetCache(HibpRangeCacheOptions.CacheName);
+        Assert.Null(await cache.GetOrDefaultAsync<HibpRangeCacheEntry?>(
+            $"{HibpRangeCacheOptions.DefaultKeyPrefix}{uri.AbsoluteUri}|false",
+            defaultValue: null));
+    }
+
+    [Fact]
+    public void Record_UndefinedOutcome_MapsToBypass()
+    {
+        using var capture = new MetricsCapture();
+        using var metrics = new HibpRangeCacheMetrics();
+
+        metrics.Record((HibpRangeCacheOutcome)999);
+
+        var request = Assert.Single(
+            capture.LongMeasurements,
+            m => m.Name == "hibp_range_cache.requests");
+        Assert.Equal(1, request.Value);
+        Assert.Equal("bypass", request.Tags["outcome"]);
+    }
+
     private static ServiceProvider CreateProvider(
         Action<HibpRangeCacheOptions>? configure = null)
     {

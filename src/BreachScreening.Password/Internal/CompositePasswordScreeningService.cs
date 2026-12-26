@@ -68,6 +68,11 @@ internal sealed class CompositePasswordScreeningService : IPasswordScreeningServ
             PasswordScreeningResult result = await provider
                 .ScreenAsync(context, cancellationToken)
                 .ConfigureAwait(false);
+            if (result is null)
+            {
+                throw new InvalidOperationException(
+                    $"Password screening provider '{provider.GetType().FullName}' returned a null result.");
+            }
 
             switch (result.Status)
             {
