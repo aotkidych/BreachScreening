@@ -269,6 +269,25 @@ public sealed class HibpPasswordScreeningServiceCollectionExtensionsTests
     }
 
     [Fact]
+    public void AddHibpPasswordScreening_DisablesAutomaticRedirectsAndCookiesByDefault()
+    {
+        var filter = new CapturePrimaryHandlerFilter();
+        var services = new ServiceCollection();
+        services.AddSingleton<IHttpMessageHandlerBuilderFilter>(filter);
+        services.AddHibpPasswordScreening(options =>
+        {
+            options.BaseAddress = new Uri("https://api.pwnedpasswords.com/");
+        });
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+        _ = provider.GetRequiredService<IPasswordScreeningService>();
+
+        var handler = Assert.IsType<SocketsHttpHandler>(filter.PrimaryHandler);
+        Assert.False(handler.AllowAutoRedirect);
+        Assert.False(handler.UseCookies);
+    }
+
+    [Fact]
     public void AddHibpPasswordScreening_RegistersMetricsAsSingleton()
     {
         var services = new ServiceCollection();

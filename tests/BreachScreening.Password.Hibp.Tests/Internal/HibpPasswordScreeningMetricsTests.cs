@@ -125,6 +125,24 @@ public sealed class HibpPasswordScreeningMetricsTests
     }
 
     [Fact]
+    public void Record_NotVerified_RecordsOtherReasonTag_ForUnrecognizedFailureReason()
+    {
+        using var capture = new MetricsCapture();
+        using var metrics = new HibpPasswordScreeningMetrics();
+
+        metrics.Record(
+            PasswordScreeningResult.NotVerified("dynamic: connection to host-42 reset"),
+            HibpHashAlgorithm.Sha1,
+            TimeSpan.FromMilliseconds(100));
+
+        var notVerified = Assert.Single(
+            capture.LongMeasurements,
+            m => m.Name == "hibp_password_screening.not_verified");
+        Assert.Equal("sha1", notVerified.Tags["algorithm"]);
+        Assert.Equal("other", notVerified.Tags["reason"]);
+    }
+
+    [Fact]
     public void Record_MultipleCalls_RecordsEachCall()
     {
         using var capture = new MetricsCapture();

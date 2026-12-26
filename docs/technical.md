@@ -32,7 +32,9 @@ The HIBP provider uses the [Have I Been Pwned Pwned Passwords API](https://havei
 
 ![K-anonymity password screening flow](k-anonymity.svg)
 
-By default, BreachScreening hashes the password locally with SHA-1, sends only the five-character prefix to the HIBP range API, and compares the returned suffixes locally; `HashAlgorithm` (for example NTLM mode) and `PrefixLength` are configurable. The password and full hash never leave the application.
+By default, BreachScreening hashes the password locally with SHA-1, sends only the five-character prefix to the HIBP range API, and compares the returned suffixes locally; `HashAlgorithm` (for example NTLM mode) and `PrefixLength` (1–5, default 5) are configurable. Values above 5 are rejected because they erode k-anonymity by exposing more of the password hash. The password and full hash never leave the application.
+
+Password-derived byte buffers are zeroed in `finally` blocks, and the NTLM hasher resets the BouncyCastle `MD4Digest` state in `finally` so its internal buffer is cleared. Managed `string` copies (the plaintext password supplied by the caller and intermediate hex hash strings) cannot be reliably zeroed and remain subject to garbage collection.
 
 ## Package architecture
 
@@ -62,7 +64,7 @@ flowchart TB
 
 Only package-level dependencies are shown above.
 
-HIBP responses are automatically decompressed (gzip/deflate). If you replace the primary HTTP handler, keep `AutomaticDecompression` enabled.
+HIBP responses are automatically decompressed (gzip/deflate). Automatic redirects and cookies are disabled on the named HIBP `HttpClient` (`AllowAutoRedirect = false`, `UseCookies = false`); redirect responses are not followed (for example, across hosts or from HTTPS to HTTP) and are reported as `NotVerified` with reason `unavailable`. If you replace the primary HTTP handler, keep `AutomaticDecompression` enabled, disable automatic redirects, and avoid cookie storage.
 
 `BaseAddress` must use HTTPS. Plain HTTP exposes screening results to tampering: anyone on the network path can return a forged "not breached" response. For local tests or a trusted TLS-terminating proxy, opt in explicitly:
 
@@ -311,7 +313,7 @@ The HIBP provider emits metrics on the `HibpPasswordScreeningDiagnostics.MeterNa
 
 - `hibp_password_screening.requests` — counter, tags `algorithm`, `outcome`
 - `hibp_password_screening.duration` — histogram in seconds, tags `algorithm`, `outcome`
-- `hibp_password_screening.not_verified` — counter, tags `algorithm`, `reason` (`timeout`, `unavailable`, `invalid_response`, `rate_limited`)
+- `hibp_password_screening.not_verified` — counter, tags `algorithm`, `reason` (`timeout`, `unavailable`, `invalid_response`, `rate_limited`, `unknown`, or `other` for unrecognized custom reasons)
 
 These are **HIBP provider-level** metrics. If a fallback provider later resolves a HIBP `NotVerified` result to `Breached` or `NotBreached`, the HIBP `not_verified` counter still increments while the end-to-end composite outcome differs.
 
@@ -344,6 +346,8 @@ The library adds the tag using `HttpMetricsEnrichmentContext` on each request at
 ## Logging
 
 The library logs through `ILogger<T>` when the host configures logging and falls back to `NullLogger<T>` when it does not. Control output with standard log category filters. Because it uses standard `ILogger<T>` categories, OpenTelemetry logging exporters collect the logs automatically when configured by the host.
+
+`AddHibpPasswordScreening` removes the default `Microsoft.Extensions.Http` request loggers for the named HIBP `HttpClient` (`RemoveAllLoggers()`). Those loggers record the full request URI at `Information` level (including the hash prefix, for example `https://api.pwnedpasswords.com/range/5BAA6`), which would leak k-anonymity metadata into application and OpenTelemetry logs. The library's own logs never include the password, full hash, or hash prefix. If you add a custom `IHttpClientLogger` (or re-enable default logging) for the HIBP client, redact the request URI/prefix before writing it to logs.
 
 ```json
 {
@@ -384,7 +388,7 @@ builder.Services
 
 Set `HibpPasswordScreeningOptions.Timeout` higher than the resilience total timeout so the pipeline can retry before the service times out. If all attempts fail or time out, screening returns `NotVerified` and the Identity policy decides whether to allow, reject, or require a password change.
 
-Host resilience rejections can be mapped generically through `HibpPasswordScreeningOptions.ExceptionFailureReasonMapper` without referencing a specific resilience library. The callback receives the exception and returns a `PasswordScreeningFailureReasons` value to report `NotVerified` with that reason, or `null` to let the exception propagate. `TimeoutException` is mapped to `timeout` automatically. For example, with `Microsoft.Extensions.Http.Resilience` (Polly):
+Host resilience rejections can be mapped generically through `HibpPasswordScreeningOptions.ExceptionFailureReasonMapper` without referencing a specific resilience library. The callback receives the exception and returns a `PasswordScreeningFailureReasons` value to report `NotVerified` with that reason, or `null` to let the exception propagate. `TimeoutException` is mapped to `timeout` automatically. Return only a small, bounded set of reasons (the built-in constants are safe); do not return exception messages or other dynamic text. `PasswordScreeningResult.FailureReason` preserves the returned string, while the `hibp_password_screening.not_verified` metric records recognized built-in reasons and normalizes any other value to `other` to keep tag cardinality bounded. For example, with `Microsoft.Extensions.Http.Resilience` (Polly):
 
 ```csharp
 options.ExceptionFailureReasonMapper = static exception => exception switch
@@ -561,15 +565,18 @@ GET request with URI
               +-- transport failure (HttpRequestException / IOException)
               |     with cached entry -> return stale cached 200, timers unchanged
               |
-              +-- 304 Not Modified -> reuse cached body, restart timers
-              |     (passed through if no cached conditional metadata)
+              +-- 304 Not Modified -> reuse cached body, restart timers only if the
+              |     cached value is unchanged (passed through if no cached conditional metadata)
               |
-              +-- non-success -> bypass, return response
+              +-- non-200 -> bypass, return response
               |
-              +-- 2xx success and body <= 1 MiB
-                    -> compress if smaller
-                    -> store new entry with ETag/Last-Modified
-                    -> return 200
+              +-- 200 OK and body <= 1 MiB and at least one plausible range line
+              |     for the request's suffix length
+              |     -> compress if smaller
+              |     -> store new entry with ETag/Last-Modified
+              |     -> return 200
+              |
+              +-- 200 OK with empty/malformed body -> bypass, return 200 (not cached)
 ```
 
 Entry lifetime:
@@ -646,6 +653,7 @@ Compression happens in the cache handler before serialization to L2 and is contr
 
 Keep production connection strings and credentials out of committed `appsettings.json` files. No library changes are needed to use a distributed cache; the existing cache handler stores and reads the same `HibpRangeCacheEntry` values (`Body`, `ETag`, `Last-Modified`) through FusionCache's L2 layer. Note that:
 
+- **L2 is a trust boundary:** anyone with write access to the distributed cache can forge a syntactically valid `HibpRangeCacheEntry` (for example a range body that reports `NotBreached`), so treat L2 as trusted infrastructure: require authentication, TLS, network isolation/ACLs, and restrict write access. The handler defensively validates entries read from L1/L2 (non-null, non-empty body no larger than 1 MiB, valid gzip with bounded length/CRC/trailer, at least one plausible range line for the request's suffix length, and parseable `ETag` metadata); invalid entries are ignored as cache misses and are never used for stale fallback. Validation prevents corrupt/malformed entries from causing exceptions or persistent `invalid_response`, but it cannot detect a well-formed forged range body.
 - `MaxEntries` limits only the local in-memory cache; Redis memory is governed by the host's Redis `maxmemory`/eviction policy and FusionCache entry lifetimes. Size Redis for the cached payloads (gzip-compressed HIBP fixtures are roughly `36–44 KB` per entry, while tiny, incompressible, or legacy raw entries remain `69–105 KB`; serializers such as System.Text.Json add base64/JSON overhead on top).
 - FusionCache stores L2 entries under the handler's cache key, which already includes `Hibp:RangeCache:KeyPrefix` and the `Add-Padding` value. Use a unique Redis `InstanceName` and/or `KeyPrefix` when sharing a Redis instance with other caches or applications.
 - Without a backplane, updates and refreshes are not proactively propagated to other nodes' in-memory caches; add a FusionCache backplane (for example `ZiggyCreatures.FusionCache.Backplane.StackExchangeRedis`) if cross-node invalidation is required. A backplane does not provide distributed locking; concurrent misses on different nodes can still make separate HIBP requests.
@@ -681,11 +689,11 @@ approx memory ≈ ceil(MaxEntries / 0.95) × (gzip-compressed range bytes + ~0.5
 
 Add roughly `0.5–1 MB` of metadata at the default `1024` entries (about `0.5–1 GB` at the `1,000,000` maximum). With `Add-Padding` enabled (the default), bodies are larger and more uniform; `1,000,000` entries is a validation ceiling, not a recommended production value. For memory-constrained hosts, keep `MaxEntries` low or use a byte-based cache sizing strategy instead of entry count.
 
-The cache package adds a caching `DelegatingHandler` to the named HIBP `HttpClient` (`HibpPasswordScreeningServiceCollectionExtensions.HttpClientName`). The handler caches successful range responses keyed by request URI and the `Add-Padding` header. Compressible HIBP range responses are stored as standard gzip bytes when compression is enabled (the default) and smaller; tiny, incompressible, legacy, and compression-disabled writes remain raw bytes. Reads always detect gzip magic, so raw, gzip, and mixed-level entries coexist. On a cache hit the handler decompresses the payload and returns the raw response text to the provider. `ETag` / `Last-Modified` are optional HTTP response headers and HIBP range responses commonly omit them, so the handler supports both modes. Cached entries are served directly from memory while fresh (`Duration`), whether or not they include conditional metadata (`ETag` / `Last-Modified`). Once an entry becomes stale, entries with `ETag` / `Last-Modified` values are conditionally revalidated (`If-None-Match` / `If-Modified-Since`); a `304 Not Modified` response becomes a synthetic `200 OK` using the cached body and re-saves the entry to restart the freshness and fail-safe windows. Stale entries without conditional metadata are refetched with an unconditional GET. The cache handler is ordered before the rate limiter and host resilience handlers so fresh cache hits skip them; registration order relative to `AddHibpPasswordScreening` does not matter.
+The cache package adds a caching `DelegatingHandler` to the named HIBP `HttpClient` (`HibpPasswordScreeningServiceCollectionExtensions.HttpClientName`). The handler caches `200 OK` range responses keyed by request URI and the `Add-Padding` header, and only when the body is non-empty and contains at least one plausible HIBP range line matching the expected suffix length for the request (`mode=ntlm` uses a 32-character hash, otherwise 40; the suffix length is the hash length minus the prefix length from the request path). A plausible line has a hex suffix of the expected length, `:`, and an unsigned decimal occurrence count, with a maximum line length of 128 characters. Other successful statuses (`204`, `206`, etc.), empty bodies, and malformed or HTML error-page bodies are passed through without caching, so they cannot be stored as synthetic `200 OK` responses and re-served as `invalid_response` for every password sharing the prefix. Entries read back from L1/L2 are validated before use (non-null, non-empty, bounded length, valid gzip, plausible range line for the request); malformed or corrupt entries are discarded as cache misses and refetched rather than served or used for stale fallback. Compressible HIBP range responses are stored as standard gzip bytes when compression is enabled (the default) and smaller; tiny, incompressible, legacy, and compression-disabled writes remain raw bytes. Reads always detect gzip magic, so raw, gzip, and mixed-level entries coexist. On a cache hit the handler decompresses the payload and returns the raw response text to the provider. `ETag` / `Last-Modified` are optional HTTP response headers and HIBP range responses commonly omit them, so the handler supports both modes. Cached entries are served directly from memory while fresh (`Duration`), whether or not they include conditional metadata (`ETag` / `Last-Modified`). Once an entry becomes stale, entries with `ETag` / `Last-Modified` values are conditionally revalidated (`If-None-Match` / `If-Modified-Since`); a `304 Not Modified` response becomes a synthetic `200 OK` using the cached body and re-saves the entry to restart the freshness and fail-safe windows only if the cached value is unchanged. If a concurrent request already refreshed or evicted the entry, the newer state is preserved and the `304`-validated body is served for the current request without overwriting it. Stale entries without conditional metadata are refetched with an unconditional GET. The cache handler is ordered before the rate limiter and host resilience handlers so fresh cache hits skip them; registration order relative to `AddHibpPasswordScreening` does not matter.
 
 Entries are retained for at most `FailSafeMaxDuration` from their last write or successful `304` revalidation, so they can still be served stale after becoming stale at `Duration`. With the defaults (`Duration = 72h`, `FailSafeMaxDuration = 7d`), stale fallback is therefore available for roughly 4 days after freshness expires; setting both values equal leaves no stale-fallback window. A retained stale body is served when HIBP is unreachable (`HttpRequestException` or `IOException`, including transport failures while reading the response body after headers are received). In that case the cached entry is left untouched and the next request still attempts to fetch or revalidate it. With no cached entry the exception propagates, and the provider reports `NotVerified` with reason `Unavailable`. Timeouts, caller cancellation, non-success HTTP responses, oversized bodies, invalid/corrupt response data, and host resilience rejections (`TimeoutRejectedException`, `RateLimiterRejectedException`, `ExecutionRejectedException` such as an open circuit breaker) are not treated as stale-fallback cases; host resilience rejections flow through `ExceptionFailureReasonMapper` instead.
 
-Response bodies are buffered with a 1 MiB cap, enforced while reading (so oversized `Content-Length` headers are rejected immediately and compressed responses are capped after decompression). A response exceeding the cap is not cached, and the provider reports it as `NotVerified` with reason `Unavailable`.
+Response bodies are buffered with a 1 MiB cap, enforced while reading (so oversized `Content-Length` headers are rejected immediately and compressed responses are capped after decompression). A response exceeding the cap is not cached, and the provider reports it as `NotVerified` with reason `Unavailable`. A `200 OK` response whose body has no valid range line for the request's expected suffix length is also not cached; it is returned to the provider, which reports `invalid_response` for that request only.
 
 ### Why cache prefix-range responses
 
@@ -717,9 +725,9 @@ builder.Services.AddOpenTelemetry()
   - `hit` — fresh cached entry (with or without conditional metadata) served directly from memory without an HTTP request
   - `revalidated` — stale cached entry with conditional metadata sent as a conditional request, HIBP returned `304 Not Modified`, body served from the cache
   - `refreshed` — cached entry present, HIBP returned a new `200` body (entry replaced; conditional metadata may or may not be present)
-  - `miss` — no cached entry, `200` body cached (with or without conditional metadata)
+  - `miss` — no cached entry, cacheable `200 OK` body cached (with or without conditional metadata)
   - `stale` — request failed with a network error (`HttpRequestException` or `IOException`, including response-body read failures), cached body served instead (entry left untouched)
-  - `bypass` — non-GET or null-URI request, non-success response, or `304` without a cached entry or conditional metadata
+  - `bypass` — non-GET or null-URI request, non-`200` response, `200 OK` with an empty/malformed or non-cacheable body, or `304` without a cached entry or conditional metadata
 - `hibp_range_cache.bytes_saved` — counter, unit `By`, response body bytes served from the cache on `hit`, `revalidated`, or `stale` instead of downloaded
 
 Each completed request records exactly one `requests` outcome (`bytes_saved` only on `hit`, `revalidated`, and `stale`). `bytes_saved` uses the decompressed original response body length rather than the smaller gzip-cached size. Fresh entries are served without an outbound HTTP request regardless of conditional metadata; entries with conditional metadata send a conditional request once stale, where `revalidated` saves response body bandwidth rather than an outbound request. Use the `hit`/`revalidated` ratios to tune `Duration`, and compare `miss` with FusionCache's own `fusioncache.memory.evict` (meter `ZiggyCreatures.Caching.Fusion.Memory`, tag `fusioncache.cache.name`) to tune `MaxEntries`. FusionCache also emits its own metrics for cache storage efficiency. Subscribe to its meters explicitly in your OpenTelemetry `AddMeter` call, because `AddHibpRangeCache` does not add them for you:

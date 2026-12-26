@@ -293,6 +293,44 @@ public sealed class ObservabilityIntegrationTests
         return services.BuildServiceProvider();
     }
 
+    [Fact]
+    public async Task ScreenAsync_WithLoggingEnabled_DoesNotLogRequestUriOrHashPrefix()
+    {
+        var logProvider = new CapturingLoggerProvider();
+        var handler = new StubHttpMessageHandler((_, _) => OkAsync($"{Sha1Suffix}:1"));
+        var services = new ServiceCollection();
+        services.AddLogging(builder =>
+        {
+            builder.SetMinimumLevel(LogLevel.Trace);
+            builder.AddProvider(logProvider);
+        });
+        services
+            .AddHibpPasswordScreening(options =>
+            {
+                options.BaseAddress = new Uri("https://api.pwnedpasswords.com/");
+                options.UserAgent = "BreachScreening.Tests/1.0";
+            })
+            .ConfigurePrimaryHttpMessageHandler(() => handler);
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        var service = provider.GetRequiredService<IPasswordScreeningService>();
+
+        PasswordScreeningResult result = await service.ScreenAsync(
+            new PasswordScreeningContext(Password));
+
+        Assert.Equal(PasswordScreeningStatus.Breached, result.Status);
+        Assert.Contains(
+            logProvider.Entries,
+            entry => entry.Contains("HIBP screening completed", StringComparison.Ordinal));
+        Assert.All(logProvider.Entries, entry => AssertNoSecret(entry));
+        Assert.All(
+            logProvider.Entries,
+            entry => Assert.DoesNotContain(
+                "range/",
+                entry,
+                StringComparison.OrdinalIgnoreCase));
+    }
+
     private static Task<HttpResponseMessage> OkAsync(string body) => Task.FromResult(Ok(body));
 
     private static HttpResponseMessage Ok(string body) =>
@@ -300,6 +338,62 @@ public sealed class ObservabilityIntegrationTests
         {
             Content = new StringContent(body, Encoding.UTF8)
         };
+
+    private sealed class CapturingLoggerProvider : ILoggerProvider
+    {
+        private readonly object _gate = new();
+        private readonly List<string> _entries = [];
+
+        public IReadOnlyList<string> Entries
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return [.. _entries];
+                }
+            }
+        }
+
+        public ILogger CreateLogger(string categoryName) => new CapturingLogger(this, categoryName);
+
+        public void Dispose()
+        {
+        }
+
+        private void Add(string entry)
+        {
+            lock (_gate)
+            {
+                _entries.Add(entry);
+            }
+        }
+
+        private sealed class CapturingLogger(
+            CapturingLoggerProvider provider,
+            string categoryName) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state)
+                where TState : notnull
+            {
+                provider.Add($"{categoryName}|scope|{state}");
+                return null;
+            }
+
+            public bool IsEnabled(LogLevel logLevel) => true;
+
+            public void Log<TState>(
+                LogLevel logLevel,
+                EventId eventId,
+                TState state,
+                Exception? exception,
+                Func<TState, Exception?, string> formatter)
+            {
+                provider.Add(
+                    $"{categoryName}|{logLevel}|{formatter(state, exception)}|{exception}");
+            }
+        }
+    }
 
     private sealed class StubHttpMessageHandler : HttpMessageHandler
     {

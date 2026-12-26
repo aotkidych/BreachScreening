@@ -37,10 +37,8 @@ public sealed class OptionsAndContextPropertyTests
         options.HashAlgorithm = useNtlm ? HibpHashAlgorithm.Ntlm : HibpHashAlgorithm.Sha1;
         options.PrefixLength = prefixLength;
 
-        int hashLength = useNtlm
-            ? NtlmPasswordHasher.HashHexLength
-            : Sha1PasswordHasher.HashHexLength;
-        bool expected = prefixLength >= 1 && prefixLength < hashLength;
+        bool expected = prefixLength >= 1
+            && prefixLength <= HibpPasswordScreeningOptionsValidator.MaxPrefixLength;
         return Validator.Validate(null, options).Succeeded == expected;
     }
 

@@ -9,13 +9,17 @@ namespace BreachScreening.Password.Hibp.Cache.Tests;
 
 public sealed class CachingHibpPrefixRangeHandlerRaceTests
 {
+    // Default SHA-1 range requests use a 5-character prefix, leaving a 35-character suffix.
+    private static readonly string AlphaBody = $"{new string('A', 35)}:1";
+    private static readonly string BetaBody = $"{new string('B', 35)}:22";
+
     [Fact]
     public async Task SendAsync_UsesFreshEntry_WhenSecondReadReturnsNewerEntryWithoutConditionalMetadata()
     {
         var proxy = DispatchProxy.Create<IFusionCache, ScriptedFusionCacheProxy>();
         var fake = (ScriptedFusionCacheProxy)(object)proxy;
-        fake.FirstEntry = Entry("Alpha:1");
-        fake.SecondEntry = Entry("Beta:22");
+        fake.FirstEntry = Entry(AlphaBody);
+        fake.SecondEntry = Entry(BetaBody);
         var inner = new StubHttpMessageHandler(
             (_, _) => throw new InvalidOperationException("Inner handler should not be called."));
         var handler = new CachingHibpPrefixRangeHandler(new FakeFusionCacheProvider(proxy))
@@ -26,7 +30,7 @@ public sealed class CachingHibpPrefixRangeHandlerRaceTests
 
         string body = await SendAsync(client);
 
-        Assert.Equal("Beta:22", body);
+        Assert.Equal(BetaBody, body);
         Assert.Equal(0, inner.CallCount);
         Assert.Equal(2, fake.GetCallCount);
     }
@@ -36,10 +40,10 @@ public sealed class CachingHibpPrefixRangeHandlerRaceTests
     {
         var proxy = DispatchProxy.Create<IFusionCache, ScriptedFusionCacheProxy>();
         var fake = (ScriptedFusionCacheProxy)(object)proxy;
-        fake.FirstEntry = Entry("Alpha:1");
+        fake.FirstEntry = Entry(AlphaBody);
         fake.SecondEntry = new HibpRangeCacheEntry
         {
-            Body = Encoding.UTF8.GetBytes("Beta:22"),
+            Body = Encoding.UTF8.GetBytes(BetaBody),
             ETag = "\"etag-b\""
         };
         var inner = new StubHttpMessageHandler(
@@ -52,7 +56,7 @@ public sealed class CachingHibpPrefixRangeHandlerRaceTests
 
         string body = await SendAsync(client);
 
-        Assert.Equal("Beta:22", body);
+        Assert.Equal(BetaBody, body);
         Assert.Equal(0, inner.CallCount);
         Assert.Equal(2, fake.GetCallCount);
     }

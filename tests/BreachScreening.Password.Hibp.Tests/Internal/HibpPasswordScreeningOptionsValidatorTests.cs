@@ -172,10 +172,14 @@ public sealed class HibpPasswordScreeningOptionsValidatorTests
     [Theory]
     [InlineData(HibpHashAlgorithm.Sha1, 0)]
     [InlineData(HibpHashAlgorithm.Sha1, -1)]
+    [InlineData(HibpHashAlgorithm.Sha1, 6)]
+    [InlineData(HibpHashAlgorithm.Sha1, 39)]
     [InlineData(HibpHashAlgorithm.Sha1, 40)]
     [InlineData(HibpHashAlgorithm.Sha1, 41)]
     [InlineData(HibpHashAlgorithm.Ntlm, 0)]
     [InlineData(HibpHashAlgorithm.Ntlm, -1)]
+    [InlineData(HibpHashAlgorithm.Ntlm, 6)]
+    [InlineData(HibpHashAlgorithm.Ntlm, 31)]
     [InlineData(HibpHashAlgorithm.Ntlm, 32)]
     [InlineData(HibpHashAlgorithm.Ntlm, 33)]
     public void Validate_ThrowsArgumentOutOfRangeException_WhenPrefixLengthIsOutOfRange(
@@ -190,16 +194,17 @@ public sealed class HibpPasswordScreeningOptionsValidatorTests
             () => HibpPasswordScreeningOptionsValidator.Validate(options));
 
         Assert.Contains("PrefixLength", exception.Message);
+        Assert.Contains("k-anonymity", exception.Message);
     }
 
     [Theory]
     [InlineData(HibpHashAlgorithm.Sha1, 1)]
+    [InlineData(HibpHashAlgorithm.Sha1, 4)]
     [InlineData(HibpHashAlgorithm.Sha1, 5)]
-    [InlineData(HibpHashAlgorithm.Sha1, 39)]
     [InlineData(HibpHashAlgorithm.Ntlm, 1)]
+    [InlineData(HibpHashAlgorithm.Ntlm, 4)]
     [InlineData(HibpHashAlgorithm.Ntlm, 5)]
-    [InlineData(HibpHashAlgorithm.Ntlm, 31)]
-    public void Validate_AcceptsPrefixLengthWithinHashLength(
+    public void Validate_AcceptsPrefixLengthWithinKAnonymityLimit(
         HibpHashAlgorithm hashAlgorithm,
         int prefixLength)
     {

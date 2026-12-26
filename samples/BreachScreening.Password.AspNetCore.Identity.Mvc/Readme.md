@@ -2,6 +2,8 @@
 
 Minimal ASP.NET Core MVC sample with Identity cookie authentication, HIBP password screening, and the Identity password validator.
 
+> **Demo only — do not copy the security configuration into production.** This sample deliberately relaxes Identity, transport, account-verification, and abuse-prevention settings so the password-screening flows are easy to try manually. See [Security notes (demo only)](#security-notes-demo-only).
+
 ## Run
 
 ```powershell
@@ -76,6 +78,18 @@ The library creates a dedicated `MemoryCache` and named FusionCache for HIBP ran
 The sample binds `Hibp:RangeCache` to `HibpRangeCacheOptions` via `AddHibpRangeCache`; the library registers validation on startup: `KeyPrefix` must be non-empty, `MaxEntries` must be between `1` and `1,000,000`, `Duration` must be positive and no longer than `365` days, `FailSafeMaxDuration` must be at least `Duration` and no longer than `365` days, and `CompressionLevel` must be a defined `CompressionLevel` value. Invalid configuration fails application startup with an `OptionsValidationException`. `FailSafeMaxDuration` is the total cache lifetime from the last write or successful `304` revalidation, not an additional stale TTL after `Duration`; with the defaults, stale fallback is available for roughly 4 days after freshness expires, and setting both values equal leaves no stale-fallback window.
 
 Memory use is entry-count-based, not byte-bounded: each entry stores the response body plus ETag/Last-Modified metadata. With default compression settings, compressible range bodies are stored as gzip bytes (~47% smaller on recorded fixtures); tiny, incompressible, legacy, and compression-disabled entries remain raw. With `Add-Padding` enabled (the default), HIBP range bodies are larger, so actual memory is roughly the internal `SizeLimit` (`~1078` by default) × stored response size. For a strict byte limit, the cache entry sizing/eviction strategy would need to be based on body bytes instead.
+
+## Security notes (demo only)
+
+The following shortcuts are intentional for this manual sample and must be replaced before adapting it to a real application:
+
+- **Password reset:** `AccountController.ForgotPassword` reveals whether an email exists (`"User not found."`) and renders the reset token directly on the page instead of delivering it out-of-band (for example, by email). Production should return a generic response regardless of account existence and send reset links/tokens only through a verified channel.
+- **No abuse protection:** login, registration, and password-reset endpoints have no application-level rate limiting. `Login` calls `PasswordSignInAsync(..., lockoutOnFailure: false)`, so failed attempts do not lock out accounts. Production should enable Identity lockout and apply per-IP/per-account rate limiting and bot mitigation.
+- **Passwordless registration:** `RegisterWithoutPassword` creates an account and signs it in without any password or email verification. It exists only to exercise the `AddPassword` flow; production should require verified email/account activation and should not sign in unverified accounts.
+- **Transport and cookies:** `launchSettings.json` defaults to plain `http://localhost:5000`, `Program.cs` does not call `UseHttpsRedirection()` or `UseHsts()`, and sign-in uses `isPersistent: true`. Production should require HTTPS, enable HSTS and secure cookie policy (`Secure`, `HttpOnly`, appropriate `SameSite`, and an explicit persistence decision).
+- **Relaxed Identity rules:** `AddIdentity` deliberately disables password complexity requirements beyond an 8-character minimum so breached-password checks are easy to demonstrate. Configure production password, lockout, and user-verification policies appropriately.
+- **OTLP endpoint:** `appsettings.json` exports logs and metrics to plaintext `http://localhost:4317`. Plaintext OTLP is acceptable only for a local collector; use TLS and authentication for remote collectors and avoid exporting sensitive logs or telemetry.
+- **Local database:** the sample uses a local SQLite file under `App_Data` created with `EnsureCreated()`. Production should use managed database migrations, protected connection strings, and proper secret management.
 
 ## OpenTelemetry
 

@@ -33,7 +33,8 @@ public sealed class HibpPasswordScreeningOptions
 
     /// <summary>
     /// Number of leading hash characters sent to HIBP to select the range.
-    /// Defaults to 5.
+    /// Must be between 1 and 5; defaults to 5. Larger values are rejected because they erode
+    /// k-anonymity by exposing more of the password hash.
     /// </summary>
     public int PrefixLength { get; set; } = 5;
 
@@ -58,6 +59,13 @@ public sealed class HibpPasswordScreeningOptions
     /// <see cref="PasswordScreeningStatus.NotVerified"/> with that reason, or
     /// <see langword="null"/> to let the exception propagate.
     /// </summary>
+    /// <remarks>
+    /// Return only a small, bounded set of reasons (prefer the
+    /// <see cref="PasswordScreeningFailureReasons"/> constants); do not return exception messages
+    /// or other dynamic text. <see cref="PasswordScreeningResult.FailureReason"/> preserves the
+    /// returned string, but the <c>hibp_password_screening.not_verified</c> metric records
+    /// recognized built-in reasons and maps any other value to <c>other</c> to bound cardinality.
+    /// </remarks>
     public Func<Exception, string?>? ExceptionFailureReasonMapper { get; set; }
 
     private static string CreateDefaultUserAgent()

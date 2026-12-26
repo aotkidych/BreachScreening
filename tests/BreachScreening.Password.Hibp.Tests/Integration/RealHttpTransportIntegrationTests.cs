@@ -334,7 +334,7 @@ public sealed class RealHttpTransportIntegrationTests
     }
 
     [Fact]
-    public async Task ScreenAsync_FollowsRedirectResponse_ByDefault()
+    public async Task ScreenAsync_DoesNotFollowRedirectResponses()
     {
         await using var server = new RawHttpServer();
         server.Handler = (_, stream, request, ct) =>
@@ -361,9 +361,9 @@ public sealed class RealHttpTransportIntegrationTests
         PasswordScreeningResult result = await service.ScreenAsync(
             new PasswordScreeningContext(Password));
 
-        Assert.Equal(PasswordScreeningStatus.Breached, result.Status);
-        Assert.Equal(3, result.Occurrences);
-        Assert.Equal([$"/range/{Sha1Prefix}", "/range/redirected"], server.RequestPaths);
+        Assert.Equal(PasswordScreeningStatus.NotVerified, result.Status);
+        Assert.Equal(PasswordScreeningFailureReasons.Unavailable, result.FailureReason);
+        Assert.Equal([$"/range/{Sha1Prefix}"], server.RequestPaths);
     }
 
     private static ServiceProvider CreateProvider(

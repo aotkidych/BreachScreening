@@ -1,3 +1,5 @@
+using System.Buffers.Binary;
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
@@ -11,6 +13,11 @@ namespace BreachScreening.Password.Hibp.Cache.Tests;
 
 public sealed class CachingHibpPrefixRangeHandlerTests
 {
+    // Default SHA-1 range requests use a 5-character prefix, leaving a 35-character suffix.
+    private static readonly string AlphaBody = $"{new string('A', 35)}:1";
+    private static readonly string BetaBody = $"{new string('B', 35)}:2";
+    private static readonly string Beta22Body = $"{new string('B', 35)}:22";
+
     [Fact]
     public void CachingHibpPrefixRangeHandler_ThrowsArgumentNullException_WhenCacheProviderIsNull()
     {
@@ -28,8 +35,8 @@ public sealed class CachingHibpPrefixRangeHandlerTests
         var cache = cacheProvider.GetCache(HibpRangeCacheOptions.CacheName);
         var inner = new StubHttpMessageHandler((index, _) => index switch
         {
-            0 => OkWithConditionalMetadata("Alpha:1", "\"etag-a\""),
-            1 => OkWithConditionalMetadata("Beta:2", "\"etag-b\""),
+            0 => OkWithConditionalMetadata(AlphaBody, "\"etag-a\""),
+            1 => OkWithConditionalMetadata(BetaBody, "\"etag-b\""),
             _ => new HttpResponseMessage(HttpStatusCode.NotModified)
         });
         var handler = new CachingHibpPrefixRangeHandler(
@@ -45,9 +52,9 @@ public sealed class CachingHibpPrefixRangeHandlerTests
         string secondBody = await SendAsync(client, uri, addPadding: false);
         string thirdBody = await SendAsync(client, uri, addPadding: true);
 
-        Assert.Equal("Alpha:1", firstBody);
-        Assert.Equal("Beta:2", secondBody);
-        Assert.Equal("Alpha:1", thirdBody);
+        Assert.Equal(AlphaBody, firstBody);
+        Assert.Equal(BetaBody, secondBody);
+        Assert.Equal(AlphaBody, thirdBody);
         Assert.Equal(2, inner.CallCount);
         Assert.Null(inner.IfNoneMatches[0]);
         Assert.Null(inner.IfNoneMatches[1]);
@@ -61,9 +68,9 @@ public sealed class CachingHibpPrefixRangeHandlerTests
             defaultValue: null);
 
         Assert.NotNull(padded);
-        Assert.Equal("Alpha:1", Encoding.UTF8.GetString(padded.Body));
+        Assert.Equal(AlphaBody, Encoding.UTF8.GetString(HibpRangeCacheCompression.Decompress(padded.Body)));
         Assert.NotNull(unpadded);
-        Assert.Equal("Beta:2", Encoding.UTF8.GetString(unpadded.Body));
+        Assert.Equal(BetaBody, Encoding.UTF8.GetString(HibpRangeCacheCompression.Decompress(unpadded.Body)));
     }
 
     [Fact]
@@ -100,7 +107,7 @@ public sealed class CachingHibpPrefixRangeHandlerTests
         var cacheProvider = provider.GetRequiredService<IFusionCacheProvider>();
         var cache = cacheProvider.GetCache(HibpRangeCacheOptions.CacheName);
         var inner = new StubHttpMessageHandler((index, _) => index == 0
-            ? OkWithLastModified("Alpha:1", lastModified)
+            ? OkWithLastModified(AlphaBody, lastModified)
             : new HttpResponseMessage(HttpStatusCode.NotModified));
         var handler = new CachingHibpPrefixRangeHandler(cacheProvider)
         {
@@ -113,8 +120,8 @@ public sealed class CachingHibpPrefixRangeHandlerTests
         await Task.Delay(TimeSpan.FromMilliseconds(200));
         string secondBody = await SendAsync(client, uri, addPadding: false);
 
-        Assert.Equal("Alpha:1", firstBody);
-        Assert.Equal("Alpha:1", secondBody);
+        Assert.Equal(AlphaBody, firstBody);
+        Assert.Equal(AlphaBody, secondBody);
         Assert.Equal(2, inner.CallCount);
         Assert.Null(inner.IfNoneMatches[0]);
         Assert.Null(inner.IfNoneMatches[1]);
@@ -324,7 +331,7 @@ public sealed class CachingHibpPrefixRangeHandlerTests
         var cache = cacheProvider.GetCache(HibpRangeCacheOptions.CacheName);
         var inner = new StubHttpMessageHandler((index, _) => index switch
         {
-            0 => OkWithConditionalMetadata("Alpha:1", "\"etag-a\""),
+            0 => OkWithConditionalMetadata(AlphaBody, "\"etag-a\""),
             1 => throw new HttpRequestException("HIBP unavailable"),
             _ => new HttpResponseMessage(HttpStatusCode.NotModified)
         });
@@ -340,9 +347,9 @@ public sealed class CachingHibpPrefixRangeHandlerTests
         string secondBody = await SendAsync(client, uri, addPadding: false);
         string thirdBody = await SendAsync(client, uri, addPadding: false);
 
-        Assert.Equal("Alpha:1", firstBody);
-        Assert.Equal("Alpha:1", secondBody);
-        Assert.Equal("Alpha:1", thirdBody);
+        Assert.Equal(AlphaBody, firstBody);
+        Assert.Equal(AlphaBody, secondBody);
+        Assert.Equal(AlphaBody, thirdBody);
         Assert.Equal(3, inner.CallCount);
         Assert.Null(inner.IfNoneMatches[0]);
         Assert.Equal("\"etag-a\"", inner.IfNoneMatches[1]);
@@ -352,7 +359,7 @@ public sealed class CachingHibpPrefixRangeHandlerTests
             $"{HibpRangeCacheOptions.DefaultKeyPrefix}{uri.AbsoluteUri}|false",
             defaultValue: null);
         Assert.NotNull(entry);
-        Assert.Equal("Alpha:1", Encoding.UTF8.GetString(entry.Body));
+        Assert.Equal(AlphaBody, Encoding.UTF8.GetString(HibpRangeCacheCompression.Decompress(entry.Body)));
     }
 
     [Fact]
@@ -369,7 +376,7 @@ public sealed class CachingHibpPrefixRangeHandlerTests
         var cache = cacheProvider.GetCache(HibpRangeCacheOptions.CacheName);
         var inner = new StubHttpMessageHandler((index, _) => index switch
         {
-            0 => OkWithConditionalMetadata("Alpha:1", "\"etag-a\""),
+            0 => OkWithConditionalMetadata(AlphaBody, "\"etag-a\""),
             1 => throw new IOException("connection reset"),
             _ => new HttpResponseMessage(HttpStatusCode.NotModified)
         });
@@ -385,9 +392,9 @@ public sealed class CachingHibpPrefixRangeHandlerTests
         string secondBody = await SendAsync(client, uri, addPadding: false);
         string thirdBody = await SendAsync(client, uri, addPadding: false);
 
-        Assert.Equal("Alpha:1", firstBody);
-        Assert.Equal("Alpha:1", secondBody);
-        Assert.Equal("Alpha:1", thirdBody);
+        Assert.Equal(AlphaBody, firstBody);
+        Assert.Equal(AlphaBody, secondBody);
+        Assert.Equal(AlphaBody, thirdBody);
         Assert.Equal(3, inner.CallCount);
         Assert.Null(inner.IfNoneMatches[0]);
         Assert.Equal("\"etag-a\"", inner.IfNoneMatches[1]);
@@ -397,7 +404,7 @@ public sealed class CachingHibpPrefixRangeHandlerTests
             $"{HibpRangeCacheOptions.DefaultKeyPrefix}{uri.AbsoluteUri}|false",
             defaultValue: null);
         Assert.NotNull(entry);
-        Assert.Equal("Alpha:1", Encoding.UTF8.GetString(entry.Body));
+        Assert.Equal(AlphaBody, Encoding.UTF8.GetString(HibpRangeCacheCompression.Decompress(entry.Body)));
     }
 
     [Theory]
@@ -418,7 +425,7 @@ public sealed class CachingHibpPrefixRangeHandlerTests
             ? new HttpRequestException("connection reset")
             : new IOException("connection reset");
         var inner = new StubHttpMessageHandler((index, _) => index == 0
-            ? OkWithConditionalMetadata("Alpha:1", "\"etag-a\"")
+            ? OkWithConditionalMetadata(AlphaBody, "\"etag-a\"")
             : new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StreamContent(new FailingReadStream(failure))
@@ -434,8 +441,8 @@ public sealed class CachingHibpPrefixRangeHandlerTests
         await Task.Delay(TimeSpan.FromMilliseconds(200));
         string secondBody = await SendAsync(client, uri, addPadding: false);
 
-        Assert.Equal("Alpha:1", firstBody);
-        Assert.Equal("Alpha:1", secondBody);
+        Assert.Equal(AlphaBody, firstBody);
+        Assert.Equal(AlphaBody, secondBody);
         Assert.Equal(2, inner.CallCount);
         Assert.Null(inner.IfNoneMatches[0]);
         Assert.Equal("\"etag-a\"", inner.IfNoneMatches[1]);
@@ -458,7 +465,7 @@ public sealed class CachingHibpPrefixRangeHandlerTests
         using var cts = new CancellationTokenSource();
         var inner = new StubHttpMessageHandler((index, _) => index switch
         {
-            0 => OkWithConditionalMetadata("Alpha:1", "\"etag-a\""),
+            0 => OkWithConditionalMetadata(AlphaBody, "\"etag-a\""),
             _ => CancelAndThrow(cts, throwIOException)
         });
         var handler = new CachingHibpPrefixRangeHandler(cacheProvider)
@@ -506,7 +513,7 @@ public sealed class CachingHibpPrefixRangeHandlerTests
         var cacheProvider = provider.GetRequiredService<IFusionCacheProvider>();
         var cache = cacheProvider.GetCache(HibpRangeCacheOptions.CacheName);
         var inner = new StubHttpMessageHandler((index, _) => index == 0
-            ? OkWithConditionalMetadata("Alpha:1", "\"etag-a\"")
+            ? OkWithConditionalMetadata(AlphaBody, "\"etag-a\"")
             : new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
         var handler = new CachingHibpPrefixRangeHandler(cacheProvider)
         {
@@ -519,14 +526,14 @@ public sealed class CachingHibpPrefixRangeHandlerTests
         await Task.Delay(TimeSpan.FromMilliseconds(200));
         using HttpResponseMessage response = await client.GetAsync(uri);
 
-        Assert.Equal("Alpha:1", firstBody);
+        Assert.Equal(AlphaBody, firstBody);
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
         Assert.Equal(2, inner.CallCount);
         HibpRangeCacheEntry? entry = await cache.GetOrDefaultAsync<HibpRangeCacheEntry?>(
             $"{HibpRangeCacheOptions.DefaultKeyPrefix}{uri.AbsoluteUri}|false",
             defaultValue: null);
         Assert.NotNull(entry);
-        Assert.Equal("Alpha:1", Encoding.UTF8.GetString(entry.Body));
+        Assert.Equal(AlphaBody, Encoding.UTF8.GetString(HibpRangeCacheCompression.Decompress(entry.Body)));
     }
 
     [Fact]
@@ -542,7 +549,7 @@ public sealed class CachingHibpPrefixRangeHandlerTests
         var cacheProvider = provider.GetRequiredService<IFusionCacheProvider>();
         var cache = cacheProvider.GetCache(HibpRangeCacheOptions.CacheName);
         var inner = new StubHttpMessageHandler((index, _) => index == 0
-            ? OkWithConditionalMetadata("Alpha:1", "\"etag-a\"")
+            ? OkWithConditionalMetadata(AlphaBody, "\"etag-a\"")
             : new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new ByteArrayContent(
@@ -560,13 +567,13 @@ public sealed class CachingHibpPrefixRangeHandlerTests
         await Assert.ThrowsAsync<HttpRequestException>(
             () => SendAsync(client, uri, addPadding: false));
 
-        Assert.Equal("Alpha:1", firstBody);
+        Assert.Equal(AlphaBody, firstBody);
         Assert.Equal(2, inner.CallCount);
         HibpRangeCacheEntry? entry = await cache.GetOrDefaultAsync<HibpRangeCacheEntry?>(
             $"{HibpRangeCacheOptions.DefaultKeyPrefix}{uri.AbsoluteUri}|false",
             defaultValue: null);
         Assert.NotNull(entry);
-        Assert.Equal("Alpha:1", Encoding.UTF8.GetString(entry.Body));
+        Assert.Equal(AlphaBody, Encoding.UTF8.GetString(HibpRangeCacheCompression.Decompress(entry.Body)));
     }
 
     [Fact]
@@ -582,7 +589,7 @@ public sealed class CachingHibpPrefixRangeHandlerTests
         var cacheProvider = provider.GetRequiredService<IFusionCacheProvider>();
         var cache = cacheProvider.GetCache(HibpRangeCacheOptions.CacheName);
         var inner = new StubHttpMessageHandler((index, _) => index == 0
-            ? OkWithConditionalMetadata("Alpha:1", "\"etag-a\"")
+            ? OkWithConditionalMetadata(AlphaBody, "\"etag-a\"")
             : new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new UnknownLengthOversizedContent()
@@ -599,13 +606,13 @@ public sealed class CachingHibpPrefixRangeHandlerTests
         await Assert.ThrowsAsync<HttpRequestException>(
             () => SendAsync(client, uri, addPadding: false));
 
-        Assert.Equal("Alpha:1", firstBody);
+        Assert.Equal(AlphaBody, firstBody);
         Assert.Equal(2, inner.CallCount);
         HibpRangeCacheEntry? entry = await cache.GetOrDefaultAsync<HibpRangeCacheEntry?>(
             $"{HibpRangeCacheOptions.DefaultKeyPrefix}{uri.AbsoluteUri}|false",
             defaultValue: null);
         Assert.NotNull(entry);
-        Assert.Equal("Alpha:1", Encoding.UTF8.GetString(entry.Body));
+        Assert.Equal(AlphaBody, Encoding.UTF8.GetString(HibpRangeCacheCompression.Decompress(entry.Body)));
     }
 
     [Fact]
@@ -639,7 +646,7 @@ public sealed class CachingHibpPrefixRangeHandlerTests
         await using ServiceProvider provider = services.BuildServiceProvider();
         var cacheProvider = provider.GetRequiredService<IFusionCacheProvider>();
         var inner = new StubHttpMessageHandler((index, _) => index == 0
-            ? OkWithConditionalMetadata("Alpha:1", "\"etag-a\"")
+            ? OkWithConditionalMetadata(AlphaBody, "\"etag-a\"")
             : throw new HttpRequestException("HIBP unavailable"));
         var handler = new CachingHibpPrefixRangeHandler(cacheProvider)
         {
@@ -652,8 +659,8 @@ public sealed class CachingHibpPrefixRangeHandlerTests
         await Task.Delay(TimeSpan.FromMilliseconds(300));
         string secondBody = await SendAsync(client, uri, addPadding: false);
 
-        Assert.Equal("Alpha:1", firstBody);
-        Assert.Equal("Alpha:1", secondBody);
+        Assert.Equal(AlphaBody, firstBody);
+        Assert.Equal(AlphaBody, secondBody);
         Assert.Equal(2, inner.CallCount);
         Assert.Null(inner.IfNoneMatches[0]);
         Assert.Equal("\"etag-a\"", inner.IfNoneMatches[1]);
@@ -673,7 +680,7 @@ public sealed class CachingHibpPrefixRangeHandlerTests
         var cacheProvider = provider.GetRequiredService<IFusionCacheProvider>();
         var cache = cacheProvider.GetCache(HibpRangeCacheOptions.CacheName);
         var inner = new StubHttpMessageHandler((index, _) => index == 0
-            ? OkWithBothConditionalMetadata("Alpha:1", "\"etag-a\"", lastModified)
+            ? OkWithBothConditionalMetadata(AlphaBody, "\"etag-a\"", lastModified)
             : new HttpResponseMessage(HttpStatusCode.NotModified));
         var handler = new CachingHibpPrefixRangeHandler(cacheProvider)
         {
@@ -686,8 +693,8 @@ public sealed class CachingHibpPrefixRangeHandlerTests
         await Task.Delay(TimeSpan.FromMilliseconds(200));
         string secondBody = await SendAsync(client, uri, addPadding: false);
 
-        Assert.Equal("Alpha:1", firstBody);
-        Assert.Equal("Alpha:1", secondBody);
+        Assert.Equal(AlphaBody, firstBody);
+        Assert.Equal(AlphaBody, secondBody);
         Assert.Equal(2, inner.CallCount);
         Assert.Null(inner.IfNoneMatches[0]);
         Assert.Equal("\"etag-a\"", inner.IfNoneMatches[1]);
@@ -712,8 +719,8 @@ public sealed class CachingHibpPrefixRangeHandlerTests
         var cache = cacheProvider.GetCache(HibpRangeCacheOptions.CacheName);
         var inner = new StubHttpMessageHandler((index, _) => index switch
         {
-            0 => OkWithConditionalMetadata("Alpha:1", "\"etag-a\""),
-            _ => OkWithConditionalMetadata("Beta:2", "\"etag-b\"")
+            0 => OkWithConditionalMetadata(AlphaBody, "\"etag-a\""),
+            _ => OkWithConditionalMetadata(BetaBody, "\"etag-b\"")
         });
         var handler = new CachingHibpPrefixRangeHandler(cacheProvider)
         {
@@ -726,7 +733,7 @@ public sealed class CachingHibpPrefixRangeHandlerTests
         {
             falseRequest.Headers.TryAddWithoutValidation("Add-Padding", "false");
             using HttpResponseMessage response = await client.SendAsync(falseRequest);
-            Assert.Equal("Alpha:1", await response.Content.ReadAsStringAsync());
+            Assert.Equal(AlphaBody, await response.Content.ReadAsStringAsync());
         }
 
         using (var multiValueRequest = new HttpRequestMessage(HttpMethod.Get, uri))
@@ -735,7 +742,7 @@ public sealed class CachingHibpPrefixRangeHandlerTests
                 "Add-Padding",
                 new[] { "true", "false" });
             using HttpResponseMessage response = await client.SendAsync(multiValueRequest);
-            Assert.Equal("Beta:2", await response.Content.ReadAsStringAsync());
+            Assert.Equal(BetaBody, await response.Content.ReadAsStringAsync());
         }
 
         Assert.Equal(2, inner.CallCount);
@@ -746,9 +753,9 @@ public sealed class CachingHibpPrefixRangeHandlerTests
             $"{HibpRangeCacheOptions.DefaultKeyPrefix}{uri.AbsoluteUri}|true,false",
             defaultValue: null);
         Assert.NotNull(explicitFalse);
-        Assert.Equal("Alpha:1", Encoding.UTF8.GetString(explicitFalse.Body));
+        Assert.Equal(AlphaBody, Encoding.UTF8.GetString(HibpRangeCacheCompression.Decompress(explicitFalse.Body)));
         Assert.NotNull(multiValue);
-        Assert.Equal("Beta:2", Encoding.UTF8.GetString(multiValue.Body));
+        Assert.Equal(BetaBody, Encoding.UTF8.GetString(HibpRangeCacheCompression.Decompress(multiValue.Body)));
     }
 
     [Fact]
@@ -759,8 +766,8 @@ public sealed class CachingHibpPrefixRangeHandlerTests
         await using ServiceProvider provider = services.BuildServiceProvider();
         var cacheProvider = provider.GetRequiredService<IFusionCacheProvider>();
         var inner = new StubHttpMessageHandler((index, _) => index == 0
-            ? OkWithConditionalMetadata("Alpha:1", "\"etag-a\"")
-            : OkWithConditionalMetadata("Beta:22", "\"etag-b\""));
+            ? OkWithConditionalMetadata(AlphaBody, "\"etag-a\"")
+            : OkWithConditionalMetadata(Beta22Body, "\"etag-b\""));
         var handler = new CachingHibpPrefixRangeHandler(cacheProvider)
         {
             InnerHandler = inner
@@ -771,11 +778,338 @@ public sealed class CachingHibpPrefixRangeHandlerTests
         string firstBody = await SendAsync(client, uri, addPadding: false);
         string secondBody = await SendAsync(client, uri, addPadding: false);
 
-        Assert.Equal("Alpha:1", firstBody);
-        Assert.Equal("Alpha:1", secondBody);
+        Assert.Equal(AlphaBody, firstBody);
+        Assert.Equal(AlphaBody, secondBody);
         Assert.Equal(1, inner.CallCount);
         Assert.Null(inner.IfNoneMatches[0]);
         Assert.Single(inner.IfNoneMatches);
+    }
+
+    public static TheoryData<string> InvalidRangeBodies => new()
+    {
+        string.Empty,
+        "<html>error</html>",
+        "ABC:1",
+        $"{new string('Z', 35)}:1",
+        $"{new string('A', 35)}:",
+        $"{new string('A', 35)}:12x",
+        $"{new string('A', 35)}:-1",
+        $"{new string('A', 35)}:99999999999999999999",
+        $"{new string('A', 129)}:1",
+    };
+
+    [Fact]
+    public async Task SendAsync_LeavesNewerCacheEntryUntouched_WhenConcurrentRefreshWinsBeforeNotModified()
+    {
+        var services = new ServiceCollection();
+        services.AddHibpRangeCache(options =>
+        {
+            options.Duration = TimeSpan.FromMilliseconds(50);
+            options.FailSafeMaxDuration = TimeSpan.FromMinutes(1);
+        });
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        var cacheProvider = provider.GetRequiredService<IFusionCacheProvider>();
+        var cache = cacheProvider.GetCache(HibpRangeCacheOptions.CacheName);
+        Uri uri = new("https://example.com/range/ABCDE");
+        string cacheKey = $"{HibpRangeCacheOptions.DefaultKeyPrefix}{uri.AbsoluteUri}|false";
+        await cache.SetAsync(
+            cacheKey,
+            new HibpRangeCacheEntry
+            {
+                Body = Encoding.UTF8.GetBytes(AlphaBody),
+                ETag = "\"old\""
+            });
+        await Task.Delay(TimeSpan.FromMilliseconds(120));
+
+        var inner = new AsyncStubHttpMessageHandler(async (_, _) =>
+        {
+            await cache.SetAsync(
+                cacheKey,
+                new HibpRangeCacheEntry
+                {
+                    Body = Encoding.UTF8.GetBytes(BetaBody),
+                    ETag = "\"new\""
+                });
+            return new HttpResponseMessage(HttpStatusCode.NotModified);
+        });
+        var handler = new CachingHibpPrefixRangeHandler(cacheProvider)
+        {
+            InnerHandler = inner
+        };
+        using var client = new HttpClient(handler);
+
+        string body = await SendAsync(client, uri, addPadding: false);
+
+        Assert.Equal(AlphaBody, body);
+        Assert.Equal(1, inner.CallCount);
+        HibpRangeCacheEntry? entry = await cache.GetOrDefaultAsync<HibpRangeCacheEntry?>(
+            cacheKey,
+            defaultValue: null);
+        Assert.NotNull(entry);
+        Assert.Equal("\"new\"", entry.ETag);
+        Assert.Equal(
+            BetaBody,
+            Encoding.UTF8.GetString(HibpRangeCacheCompression.Decompress(entry.Body)));
+    }
+
+    public static TheoryData<string> InvalidCachedEntryKinds => new()
+    {
+        "null-body",
+        "empty-body",
+        "oversized-raw-body",
+        "truncated-gzip",
+        "corrupt-gzip-crc",
+        "oversized-gzip-isize",
+        "wrong-suffix-length",
+        "non-hex-suffix",
+        "compressed-malformed-body",
+        "invalid-etag",
+    };
+
+    [Theory]
+    [MemberData(nameof(InvalidCachedEntryKinds))]
+    public async Task SendAsync_IgnoresInvalidCachedEntry_AndRefetchesFromHibp(string kind)
+    {
+        var services = new ServiceCollection();
+        services.AddHibpRangeCache();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        var cacheProvider = provider.GetRequiredService<IFusionCacheProvider>();
+        var cache = cacheProvider.GetCache(HibpRangeCacheOptions.CacheName);
+        Uri uri = new("https://example.com/range/ABCDE");
+        string cacheKey = $"{HibpRangeCacheOptions.DefaultKeyPrefix}{uri.AbsoluteUri}|false";
+        await cache.SetAsync(cacheKey, CreateInvalidCachedEntry(kind));
+        var inner = new StubHttpMessageHandler((_, _) =>
+            new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(AlphaBody, Encoding.UTF8)
+            });
+        var handler = new CachingHibpPrefixRangeHandler(cacheProvider)
+        {
+            InnerHandler = inner
+        };
+        using var client = new HttpClient(handler);
+
+        string body = await SendAsync(client, uri, addPadding: false);
+
+        Assert.Equal(AlphaBody, body);
+        Assert.Equal(1, inner.CallCount);
+        HibpRangeCacheEntry? entry = await cache.GetOrDefaultAsync<HibpRangeCacheEntry?>(
+            cacheKey,
+            defaultValue: null);
+        Assert.NotNull(entry);
+        Assert.Equal(
+            AlphaBody,
+            Encoding.UTF8.GetString(HibpRangeCacheCompression.Decompress(entry.Body)));
+    }
+
+    [Fact]
+    public async Task SendAsync_DoesNotServeStaleInvalidCachedEntry_WhenTransportFails()
+    {
+        var services = new ServiceCollection();
+        services.AddHibpRangeCache(options =>
+        {
+            options.Duration = TimeSpan.FromMilliseconds(50);
+            options.FailSafeMaxDuration = TimeSpan.FromMinutes(1);
+        });
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        var cacheProvider = provider.GetRequiredService<IFusionCacheProvider>();
+        var cache = cacheProvider.GetCache(HibpRangeCacheOptions.CacheName);
+        Uri uri = new("https://example.com/range/ABCDE");
+        string cacheKey = $"{HibpRangeCacheOptions.DefaultKeyPrefix}{uri.AbsoluteUri}|false";
+        await cache.SetAsync(cacheKey, CreateInvalidCachedEntry("corrupt-gzip-crc"));
+        var inner = new StubHttpMessageHandler((_, _) =>
+            throw new HttpRequestException("HIBP unavailable"));
+        var handler = new CachingHibpPrefixRangeHandler(cacheProvider)
+        {
+            InnerHandler = inner
+        };
+        using var client = new HttpClient(handler);
+        await Task.Delay(TimeSpan.FromMilliseconds(120));
+
+        await Assert.ThrowsAsync<HttpRequestException>(
+            () => SendAsync(client, uri, addPadding: false));
+        Assert.Equal(1, inner.CallCount);
+    }
+
+    private static HibpRangeCacheEntry CreateInvalidCachedEntry(string kind)
+    {
+        if (kind == "invalid-etag")
+        {
+            return new HibpRangeCacheEntry
+            {
+                Body = Encoding.UTF8.GetBytes(AlphaBody),
+                ETag = "bad\r\nInjected: true"
+            };
+        }
+
+        byte[]? body = kind switch
+        {
+            "null-body" => null,
+            "empty-body" => [],
+            "oversized-raw-body" => new byte[CachingHibpPrefixRangeHandler.MaxResponseBodyBytes + 1],
+            "truncated-gzip" => [0x1F, 0x8B],
+            "corrupt-gzip-crc" => CorruptGzipCrc(),
+            "oversized-gzip-isize" => CreateGzipWithOversizedIsize(),
+            "wrong-suffix-length" => Encoding.UTF8.GetBytes("ABC:1"),
+            "non-hex-suffix" => Encoding.UTF8.GetBytes($"{new string('Z', 35)}:1"),
+            "compressed-malformed-body" => HibpRangeCacheCompression.Compress(
+                Encoding.UTF8.GetBytes(new string('X', 200)),
+                HibpRangeCacheCompressionSettings.Default),
+            _ => throw new ArgumentOutOfRangeException(nameof(kind)),
+        };
+
+        return new HibpRangeCacheEntry { Body = body! };
+    }
+
+    private static byte[] CorruptGzipCrc()
+    {
+        byte[] compressed = HibpRangeCacheCompression.Compress(
+            Encoding.UTF8.GetBytes(AlphaBody),
+            HibpRangeCacheCompressionSettings.Default);
+        Assert.True(HibpRangeCacheCompression.IsCompressed(compressed));
+        compressed[^8] ^= 0xFF;
+        return compressed;
+    }
+
+    private static byte[] CreateGzipWithOversizedIsize()
+    {
+        byte[] compressed = HibpRangeCacheCompression.Compress(
+            Encoding.UTF8.GetBytes(AlphaBody),
+            HibpRangeCacheCompressionSettings.Default);
+        Assert.True(HibpRangeCacheCompression.IsCompressed(compressed));
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            compressed.AsSpan(compressed.Length - 4),
+            (uint)CachingHibpPrefixRangeHandler.MaxResponseBodyBytes + 1);
+        return compressed;
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NoContent)]
+    [InlineData(HttpStatusCode.PartialContent)]
+    public async Task SendAsync_PassesThroughNonOkSuccessResponse_WithoutCaching(
+        HttpStatusCode statusCode)
+    {
+        var services = new ServiceCollection();
+        services.AddHibpRangeCache();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        var cacheProvider = provider.GetRequiredService<IFusionCacheProvider>();
+        var cache = cacheProvider.GetCache(HibpRangeCacheOptions.CacheName);
+        var inner = new StubHttpMessageHandler((_, _) =>
+            new HttpResponseMessage(statusCode)
+            {
+                Content = new StringContent(AlphaBody, Encoding.UTF8)
+            });
+        var handler = new CachingHibpPrefixRangeHandler(cacheProvider)
+        {
+            InnerHandler = inner
+        };
+        using var client = new HttpClient(handler);
+        var uri = new Uri("https://example.com/range/ABCDE");
+
+        using HttpResponseMessage first = await client.GetAsync(uri);
+        using HttpResponseMessage second = await client.GetAsync(uri);
+
+        Assert.Equal(statusCode, first.StatusCode);
+        Assert.Equal(statusCode, second.StatusCode);
+        Assert.Equal(2, inner.CallCount);
+        HibpRangeCacheEntry? entry = await cache.GetOrDefaultAsync<HibpRangeCacheEntry?>(
+            $"{HibpRangeCacheOptions.DefaultKeyPrefix}{uri.AbsoluteUri}|false",
+            defaultValue: null);
+        Assert.Null(entry);
+    }
+
+    [Theory]
+    [MemberData(nameof(InvalidRangeBodies))]
+    public async Task SendAsync_PassesThroughEmptyOrMalformedOkResponse_WithoutCaching(string body)
+    {
+        var services = new ServiceCollection();
+        services.AddHibpRangeCache();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        var cacheProvider = provider.GetRequiredService<IFusionCacheProvider>();
+        var cache = cacheProvider.GetCache(HibpRangeCacheOptions.CacheName);
+        var inner = new StubHttpMessageHandler((_, _) =>
+            new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(body, Encoding.UTF8)
+            });
+        var handler = new CachingHibpPrefixRangeHandler(cacheProvider)
+        {
+            InnerHandler = inner
+        };
+        using var client = new HttpClient(handler);
+        Uri uri = new("https://example.com/range/ABCDE");
+
+        string firstBody = await SendAsync(client, uri, addPadding: false);
+        string secondBody = await SendAsync(client, uri, addPadding: false);
+
+        Assert.Equal(body, firstBody);
+        Assert.Equal(body, secondBody);
+        Assert.Equal(2, inner.CallCount);
+        HibpRangeCacheEntry? entry = await cache.GetOrDefaultAsync<HibpRangeCacheEntry?>(
+            $"{HibpRangeCacheOptions.DefaultKeyPrefix}{uri.AbsoluteUri}|false",
+            defaultValue: null);
+        Assert.Null(entry);
+    }
+
+    [Fact]
+    public async Task SendAsync_CachesValidNtlmModeBody()
+    {
+        var services = new ServiceCollection();
+        services.AddHibpRangeCache();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        var cacheProvider = provider.GetRequiredService<IFusionCacheProvider>();
+        string ntlmBody = $"{new string('A', 27)}:1";
+        var inner = new StubHttpMessageHandler((_, _) =>
+            new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(ntlmBody, Encoding.UTF8)
+            });
+        var handler = new CachingHibpPrefixRangeHandler(cacheProvider)
+        {
+            InnerHandler = inner
+        };
+        using var client = new HttpClient(handler);
+        Uri uri = new("https://example.com/range/ABCDE?mode=ntlm");
+
+        string firstBody = await SendAsync(client, uri, addPadding: false);
+        string secondBody = await SendAsync(client, uri, addPadding: false);
+
+        Assert.Equal(ntlmBody, firstBody);
+        Assert.Equal(ntlmBody, secondBody);
+        Assert.Equal(1, inner.CallCount);
+    }
+
+    [Fact]
+    public async Task SendAsync_RejectsWrongSuffixLengthInNtlmMode_WithoutCaching()
+    {
+        var services = new ServiceCollection();
+        services.AddHibpRangeCache();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        var cacheProvider = provider.GetRequiredService<IFusionCacheProvider>();
+        var cache = cacheProvider.GetCache(HibpRangeCacheOptions.CacheName);
+        // SHA-1 suffix length (35) is not valid for an NTLM range response (27).
+        var inner = new StubHttpMessageHandler((_, _) =>
+            new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(AlphaBody, Encoding.UTF8)
+            });
+        var handler = new CachingHibpPrefixRangeHandler(cacheProvider)
+        {
+            InnerHandler = inner
+        };
+        using var client = new HttpClient(handler);
+        Uri uri = new("https://example.com/range/ABCDE?mode=ntlm");
+
+        string firstBody = await SendAsync(client, uri, addPadding: false);
+        string secondBody = await SendAsync(client, uri, addPadding: false);
+
+        Assert.Equal(AlphaBody, firstBody);
+        Assert.Equal(AlphaBody, secondBody);
+        Assert.Equal(2, inner.CallCount);
+        HibpRangeCacheEntry? entry = await cache.GetOrDefaultAsync<HibpRangeCacheEntry?>(
+            $"{HibpRangeCacheOptions.DefaultKeyPrefix}{uri.AbsoluteUri}|false",
+            defaultValue: null);
+        Assert.Null(entry);
     }
 
     private static async Task<string> SendAsync(HttpClient client, Uri uri, bool addPadding)
@@ -852,6 +1186,21 @@ public sealed class CachingHibpPrefixRangeHandlerTests
         }
 
         throw new HttpRequestException("HIBP unavailable after cancellation");
+    }
+
+    private sealed class AsyncStubHttpMessageHandler(
+        Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> respond)
+        : HttpMessageHandler
+    {
+        public int CallCount { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            CallCount++;
+            return respond(request, cancellationToken);
+        }
     }
 
     private sealed class UnreadableContent : HttpContent

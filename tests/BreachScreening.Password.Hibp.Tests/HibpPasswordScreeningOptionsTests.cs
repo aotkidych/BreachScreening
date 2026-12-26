@@ -116,7 +116,7 @@ public sealed class HibpPasswordScreeningOptionsTests
         options.AllowInsecureHttp = true;
         options.UserAgent = "CustomApp/2.0";
         options.HashAlgorithm = HibpHashAlgorithm.Ntlm;
-        options.PrefixLength = 8;
+        options.PrefixLength = 4;
         options.AddPadding = false;
         options.Timeout = TimeSpan.FromSeconds(7);
         options.ExceptionFailureReasonMapper = mapper;
@@ -134,7 +134,7 @@ public sealed class HibpPasswordScreeningOptionsTests
         Assert.True(options.AllowInsecureHttp);
         Assert.Equal("CustomApp/2.0", options.UserAgent);
         Assert.Equal(HibpHashAlgorithm.Ntlm, options.HashAlgorithm);
-        Assert.Equal(8, options.PrefixLength);
+        Assert.Equal(4, options.PrefixLength);
         Assert.False(options.AddPadding);
         Assert.Equal(TimeSpan.FromSeconds(7), options.Timeout);
         Assert.Same(mapper, options.ExceptionFailureReasonMapper);

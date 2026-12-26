@@ -14,8 +14,8 @@ public sealed class HibpPasswordScreeningServiceTests
     private const string Password = "password";
     private const string Sha1Prefix = "5BAA6";
     private const string Sha1Suffix = "1E4C9B93F3F0682250B6CF8331B7EE68FD8";
-    private const string Sha1Prefix8 = "5BAA61E4";
-    private const string Sha1SuffixAfter8 = "C9B93F3F0682250B6CF8331B7EE68FD8";
+    private const string Sha1Prefix4 = "5BAA";
+    private const string Sha1SuffixAfter4 = "61E4C9B93F3F0682250B6CF8331B7EE68FD8";
     private const string NtlmPrefix = "8846F";
     private const string NtlmSuffix = "7EAEE8FB117AD06BDD830B7586C";
 
@@ -82,13 +82,13 @@ public sealed class HibpPasswordScreeningServiceTests
     public async Task ScreenAsync_CustomPrefixLength_UsesConfiguredPrefixAndSuffix()
     {
         var (result, handler) = await ScreenAsync(
-            respond: (_, _) => Task.FromResult(Ok($"{Sha1SuffixAfter8}:2")),
-            options: CreateOptions(prefixLength: 8));
+            respond: (_, _) => Task.FromResult(Ok($"{Sha1SuffixAfter4}:2")),
+            options: CreateOptions(prefixLength: 4));
 
         Assert.Equal(PasswordScreeningStatus.Breached, result.Status);
         Assert.Equal(2, result.Occurrences);
         Assert.Equal(
-            $"https://api.pwnedpasswords.com/range/{Sha1Prefix8}",
+            $"https://api.pwnedpasswords.com/range/{Sha1Prefix4}",
             handler.RequestUri!.AbsoluteUri);
     }
 

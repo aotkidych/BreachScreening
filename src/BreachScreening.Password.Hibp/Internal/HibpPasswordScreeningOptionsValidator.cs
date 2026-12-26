@@ -1,4 +1,3 @@
-using BreachScreening.Password.Hibp.Internal.PasswordHashing;
 using Microsoft.Extensions.Options;
 
 namespace BreachScreening.Password.Hibp.Internal;
@@ -8,6 +7,11 @@ internal sealed class HibpPasswordScreeningOptionsValidator
 {
     internal static readonly TimeSpan MaxTimerDelay =
         TimeSpan.FromMilliseconds(uint.MaxValue - 1);
+
+    // HIBP k-anonymity uses the first five hash characters. Longer prefixes expose a larger
+    // portion of the hash (for example, 31 NTLM characters leaves only 4 bits unknown),
+    // enabling offline password recovery from the request URL.
+    internal const int MaxPrefixLength = 5;
 
     public ValidateOptionsResult Validate(string? name, HibpPasswordScreeningOptions options)
     {
@@ -76,15 +80,11 @@ internal sealed class HibpPasswordScreeningOptionsValidator
                 "HashAlgorithm must be a defined HibpHashAlgorithm value.");
         }
 
-        int hashLength = options.HashAlgorithm == HibpHashAlgorithm.Ntlm
-            ? NtlmPasswordHasher.HashHexLength
-            : Sha1PasswordHasher.HashHexLength;
-
-        if (options.PrefixLength <= 0 || options.PrefixLength >= hashLength)
+        if (options.PrefixLength <= 0 || options.PrefixLength > MaxPrefixLength)
         {
             throw new ArgumentOutOfRangeException(
                 nameof(options),
-                $"PrefixLength must be between 1 and {hashLength - 1}.");
+                $"PrefixLength must be between 1 and {MaxPrefixLength} to preserve k-anonymity.");
         }
 
         ValidateRateLimiting(options.RateLimiting);

@@ -60,7 +60,7 @@ internal sealed class HibpPasswordScreeningMetrics : IDisposable
             TagList failureTags = new()
             {
                 { "algorithm", algorithmTag },
-                { "reason", result.FailureReason ?? "unknown" }
+                { "reason", GetReasonTag(result.FailureReason) }
             };
 
             _notVerified.Add(1, failureTags);
@@ -68,4 +68,14 @@ internal sealed class HibpPasswordScreeningMetrics : IDisposable
     }
 
     public void Dispose() => _meter.Dispose();
+
+    private static string GetReasonTag(string? failureReason) => failureReason switch
+    {
+        null => "unknown",
+        PasswordScreeningFailureReasons.Timeout => PasswordScreeningFailureReasons.Timeout,
+        PasswordScreeningFailureReasons.Unavailable => PasswordScreeningFailureReasons.Unavailable,
+        PasswordScreeningFailureReasons.InvalidResponse => PasswordScreeningFailureReasons.InvalidResponse,
+        PasswordScreeningFailureReasons.RateLimited => PasswordScreeningFailureReasons.RateLimited,
+        _ => "other"
+    };
 }

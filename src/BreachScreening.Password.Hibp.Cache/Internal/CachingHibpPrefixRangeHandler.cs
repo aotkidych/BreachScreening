@@ -1,6 +1,6 @@
 using System.Buffers;
-using System.IO.Compression;
 using System.Net;
+using System.Net.Http.Headers;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using ZiggyCreatures.Caching.Fusion;
@@ -16,9 +16,12 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
     // Keep in sync with HibpRangeSuffixMatcher.MaxResponseChars; enforced by ResponseSizeLimitContractTests.
     internal const int MaxResponseBodyBytes = 1024 * 1024;
 
+    // Bounds metadata read from untrusted L2 entries before it is forwarded as a conditional header.
+    private const int MaxETagLength = 1024;
+
     private readonly IFusionCache _cache;
     private readonly string _keyPrefix;
-    private readonly HibpRangeCacheCompressionSettings _compression;
+    private readonly HibpRangeCacheCompressionSettings _compressionSettings;
     private readonly HibpRangeCacheMetrics? _metrics;
     private readonly ILogger<CachingHibpPrefixRangeHandler>? _logger;
 
@@ -33,7 +36,7 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
 
         HibpRangeCacheOptions? cacheOptions = options?.Value;
         _keyPrefix = cacheOptions?.KeyPrefix ?? HibpRangeCacheOptions.DefaultKeyPrefix;
-        _compression = HibpRangeCacheCompressionSettings.FromOptions(cacheOptions);
+        _compressionSettings = HibpRangeCacheCompressionSettings.FromOptions(cacheOptions);
         _metrics = metrics;
         _logger = logger;
     }
@@ -62,6 +65,7 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
                 token: cancellationToken)
             .ConfigureAwait(false);
 
+        byte[] cachedBody = [];
         if (cached is not null)
         {
             // Serve any fresh entry directly, including entries with conditional metadata.
@@ -74,11 +78,18 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
                     token: cancellationToken)
                 .ConfigureAwait(false);
 
-            if (fresh is not null)
+            if (fresh is not null
+                && TryGetValidatedCachedBody(fresh, request.RequestUri, out byte[] freshBody))
             {
-                int originalLength = HibpRangeCacheCompression.GetOriginalLength(fresh.Body);
-                _metrics?.Record(HibpRangeCacheOutcome.Hit, originalLength);
-                return CreateCachedOkResponse(fresh.Body);
+                _metrics?.Record(HibpRangeCacheOutcome.Hit, freshBody.Length);
+                return CreateCachedOkResponse(freshBody);
+            }
+
+            // Shared (L2) caches are outside our trust boundary: discard invalid entries as
+            // misses rather than trusting their body or using them for stale fallback.
+            if (!TryGetValidatedCachedBody(cached, request.RequestUri, out cachedBody))
+            {
+                cached = null;
             }
         }
 
@@ -110,7 +121,7 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
             // HIBP is unreachable but a cached range exists for this key: serve it
             // instead of failing the screening. The entry is left untouched, so the
             // next request still tries to fetch or revalidate.
-            return ServeStaleResponse(cached, ex);
+            return ServeStaleResponse(cachedBody, ex);
         }
 
         if (response.StatusCode == HttpStatusCode.NotModified)
@@ -125,23 +136,33 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
             }
 
             // A 304 confirms the cached body is still valid; re-save it so the freshness
-            // and fail-safe retention windows restart from this revalidation.
+            // and fail-safe retention windows restart from this revalidation, but only if no
+            // concurrent request already refreshed or evicted the entry in the meantime.
             response.Dispose();
 
-            await _cache.SetAsync(
-                cacheKey,
-                cached,
-                options: null,
-                tags: null,
-                token: cancellationToken)
+            HibpRangeCacheEntry? current = await _cache
+                .GetOrDefaultAsync<HibpRangeCacheEntry?>(
+                    cacheKey,
+                    defaultValue: null,
+                    options: null,
+                    token: cancellationToken)
                 .ConfigureAwait(false);
+            if (HasSameCacheValue(cached, current))
+            {
+                await _cache.SetAsync(
+                    cacheKey,
+                    cached,
+                    options: null,
+                    tags: null,
+                    token: cancellationToken)
+                    .ConfigureAwait(false);
+            }
 
-            int originalLength = HibpRangeCacheCompression.GetOriginalLength(cached.Body);
-            _metrics?.Record(HibpRangeCacheOutcome.Revalidated, originalLength);
-            return CreateCachedOkResponse(cached.Body);
+            _metrics?.Record(HibpRangeCacheOutcome.Revalidated, cachedBody.Length);
+            return CreateCachedOkResponse(cachedBody);
         }
 
-        if (!response.IsSuccessStatusCode)
+        if (response.StatusCode != HttpStatusCode.OK)
         {
             _metrics?.Record(HibpRangeCacheOutcome.Bypass);
             return response;
@@ -203,10 +224,23 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
             {
                 // The transport failed after response headers were received (for example a
                 // connection reset while reading the body): serve the retained cached body.
-                return ServeStaleResponse(cached, ex);
+                return ServeStaleResponse(cachedBody, ex);
             }
 
-            byte[] storedBody = HibpRangeCacheCompression.Compress(body, _compression);
+            // Cache only valid range bodies; an empty/malformed body would otherwise be
+            // re-served as invalid_response on later hits for the whole Duration.
+            if (!TryGetExpectedHashSuffixLength(request.RequestUri, out int expectedSuffixLength)
+                || !HibpRangeResponseValidator.IsCacheableBody(body, expectedSuffixLength))
+            {
+                _metrics?.Record(HibpRangeCacheOutcome.Bypass);
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new ByteArrayContent(body)
+                };
+            }
+
+            byte[] storedBody = HibpRangeCacheCompression.Compress(
+                body, _compressionSettings);
 
             await _cache.SetAsync(
                 cacheKey,
@@ -237,40 +271,131 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
     }
 
     private HttpResponseMessage ServeStaleResponse(
-        HibpRangeCacheEntry cached,
+        byte[] cachedBody,
         Exception exception)
     {
         _logger?.LogWarning(
             exception,
             "HIBP range request failed; serving the stale cached response.");
 
-        int originalLength = HibpRangeCacheCompression.GetOriginalLength(cached.Body);
-        _metrics?.Record(HibpRangeCacheOutcome.Stale, originalLength);
-        return CreateCachedOkResponse(cached.Body);
+        _metrics?.Record(HibpRangeCacheOutcome.Stale, cachedBody.Length);
+        return CreateCachedOkResponse(cachedBody);
     }
 
-    private static HttpResponseMessage CreateCachedOkResponse(byte[] body)
+    private static HttpResponseMessage CreateCachedOkResponse(byte[] body) =>
+        new(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent(body)
+        };
+
+    /// <summary>
+    /// Validates a cached entry read from L1/L2 (which may have been written by an untrusted or
+    /// corrupted shared cache) and returns its decompressed, plausible range body.
+    /// </summary>
+    private bool TryGetValidatedCachedBody(
+        HibpRangeCacheEntry entry,
+        Uri requestUri,
+        out byte[] body)
     {
-        HttpContent content;
-        if (HibpRangeCacheCompression.IsCompressed(body))
+        body = [];
+        if (entry.Body is not { Length: > 0 } storedBody
+            || storedBody.Length > MaxResponseBodyBytes
+            || !HasValidConditionalMetadata(entry)
+            || !TryGetExpectedHashSuffixLength(requestUri, out int expectedSuffixLength))
         {
-            var compressedStream = new MemoryStream(body, writable: false);
-            content = new StreamContent(
-                new GZipStream(compressedStream, CompressionMode.Decompress));
-        }
-        else
-        {
-            content = new ByteArrayContent(body);
+            return false;
         }
 
-        return new(HttpStatusCode.OK)
+        byte[] rawBody;
+        try
         {
-            Content = content
-        };
+            rawBody = HibpRangeCacheCompression.Decompress(storedBody);
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException)
+        {
+            _logger?.LogWarning(ex, "Ignoring invalid cached HIBP range response.");
+            return false;
+        }
+
+        if (rawBody.Length == 0
+            || rawBody.Length > MaxResponseBodyBytes
+            || !HibpRangeResponseValidator.IsCacheableBody(rawBody, expectedSuffixLength))
+        {
+            _logger?.LogWarning("Ignoring malformed cached HIBP range response.");
+            return false;
+        }
+
+        body = rawBody;
+        return true;
     }
 
     private static bool HasConditionalMetadata(HibpRangeCacheEntry entry) =>
         !string.IsNullOrEmpty(entry.ETag) || entry.LastModified is not null;
+
+    private static bool HasValidConditionalMetadata(HibpRangeCacheEntry entry) =>
+        string.IsNullOrEmpty(entry.ETag)
+        || (entry.ETag.Length <= MaxETagLength
+            && EntityTagHeaderValue.TryParse(entry.ETag, out _));
+
+    private static bool HasSameCacheValue(
+        HibpRangeCacheEntry expected,
+        HibpRangeCacheEntry? actual)
+    {
+        if (actual is null
+            || expected.Body is null
+            || actual.Body is null
+            || expected.LastModified != actual.LastModified
+            || !string.Equals(expected.ETag, actual.ETag, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        return expected.Body.AsSpan().SequenceEqual(actual.Body);
+    }
+
+    /// <summary>
+    /// Derives the expected HIBP hash-suffix length from the range request URI (path prefix and
+    /// <c>mode=ntlm</c> query), matching <c>HibpRangeUriBuilder</c> and the range parser.
+    /// </summary>
+    private static bool TryGetExpectedHashSuffixLength(Uri requestUri, out int suffixLength)
+    {
+        suffixLength = 0;
+
+        int hashHexLength;
+        if (requestUri.Query.Length == 0)
+        {
+            hashHexLength = 40;
+        }
+        else if (string.Equals(requestUri.Query, "?mode=ntlm", StringComparison.OrdinalIgnoreCase))
+        {
+            hashHexLength = 32;
+        }
+        else
+        {
+            return false;
+        }
+
+        string path = requestUri.AbsolutePath;
+        int lastSlash = path.LastIndexOf('/');
+        ReadOnlySpan<char> prefix = lastSlash >= 0
+            ? path.AsSpan(lastSlash + 1)
+            : path.AsSpan();
+        if (prefix.IsEmpty || prefix.Length >= hashHexLength)
+        {
+            return false;
+        }
+
+        foreach (char character in prefix)
+        {
+            if (!Uri.IsHexDigit(character))
+            {
+                return false;
+            }
+        }
+
+        suffixLength = hashHexLength - prefix.Length;
+        return true;
+    }
 
     private static string GetAddPaddingValue(HttpRequestMessage request) =>
         request.Headers.TryGetValues(HibpHeaderNames.AddPadding, out IEnumerable<string>? values)

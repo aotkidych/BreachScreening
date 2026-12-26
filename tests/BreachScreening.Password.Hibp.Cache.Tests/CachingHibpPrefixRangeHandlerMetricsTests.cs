@@ -11,6 +11,11 @@ namespace BreachScreening.Password.Hibp.Cache.Tests;
 [Collection("HibpRangeCacheMetrics")]
 public sealed class CachingHibpPrefixRangeHandlerMetricsTests
 {
+    // Default SHA-1 range requests use a 5-character prefix, leaving a 35-character suffix.
+    private static readonly string AlphaBody = $"{new string('A', 35)}:1";
+    private static readonly string BetaBody = $"{new string('B', 35)}:2";
+    private static readonly string Beta22Body = $"{new string('B', 35)}:22";
+
     [Fact]
     public async Task SendAsync_RecordsMissThenRevalidatedWithBytesSaved()
     {
@@ -22,7 +27,7 @@ public sealed class CachingHibpPrefixRangeHandlerMetricsTests
             options.FailSafeMaxDuration = TimeSpan.FromMinutes(1);
         });
         var inner = new StubHttpMessageHandler((index, _) => index == 0
-            ? OkWithConditionalMetadata("Alpha:1", "\"etag-a\"")
+            ? OkWithConditionalMetadata(AlphaBody, "\"etag-a\"")
             : new HttpResponseMessage(HttpStatusCode.NotModified));
         using var client = CreateClient(provider, inner, metrics);
         var uri = new Uri("https://example.com/range/ABCDE");
@@ -41,7 +46,7 @@ public sealed class CachingHibpPrefixRangeHandlerMetricsTests
         var bytesSaved = Assert.Single(
             capture.LongMeasurements,
             m => m.Name == "hibp_range_cache.bytes_saved");
-        Assert.Equal(Encoding.UTF8.GetByteCount("Alpha:1"), bytesSaved.Value);
+        Assert.Equal(Encoding.UTF8.GetByteCount(AlphaBody), bytesSaved.Value);
     }
 
     [Fact]
@@ -55,8 +60,8 @@ public sealed class CachingHibpPrefixRangeHandlerMetricsTests
             options.FailSafeMaxDuration = TimeSpan.FromMinutes(1);
         });
         var inner = new StubHttpMessageHandler((index, _) => index == 0
-            ? OkWithConditionalMetadata("Alpha:1", "\"etag-a\"")
-            : OkWithConditionalMetadata("Beta:22", "\"etag-b\""));
+            ? OkWithConditionalMetadata(AlphaBody, "\"etag-a\"")
+            : OkWithConditionalMetadata(Beta22Body, "\"etag-b\""));
         using var client = CreateClient(provider, inner, metrics);
         var uri = new Uri("https://example.com/range/ABCDE");
 
@@ -82,7 +87,7 @@ public sealed class CachingHibpPrefixRangeHandlerMetricsTests
         using var metrics = new HibpRangeCacheMetrics();
         await using ServiceProvider provider = CreateProvider();
         var inner = new StubHttpMessageHandler((_, _) =>
-            OkWithConditionalMetadata("Alpha:1", "\"etag-a\""));
+            OkWithConditionalMetadata(AlphaBody, "\"etag-a\""));
         using var client = CreateClient(provider, inner, metrics);
         var uri = new Uri("https://example.com/range/ABCDE");
 
@@ -100,7 +105,7 @@ public sealed class CachingHibpPrefixRangeHandlerMetricsTests
         var bytesSaved = Assert.Single(
             capture.LongMeasurements,
             m => m.Name == "hibp_range_cache.bytes_saved");
-        Assert.Equal(Encoding.UTF8.GetByteCount("Alpha:1"), bytesSaved.Value);
+        Assert.Equal(Encoding.UTF8.GetByteCount(AlphaBody), bytesSaved.Value);
     }
 
     [Fact]
@@ -109,7 +114,7 @@ public sealed class CachingHibpPrefixRangeHandlerMetricsTests
         using var capture = new MetricsCapture();
         using var metrics = new HibpRangeCacheMetrics();
         await using ServiceProvider provider = CreateProvider();
-        var inner = new StubHttpMessageHandler((_, _) => Ok("Alpha:1"));
+        var inner = new StubHttpMessageHandler((_, _) => Ok(AlphaBody));
         using var client = CreateClient(provider, inner, metrics);
         var uri = new Uri("https://example.com/range/ABCDE");
 
@@ -127,7 +132,7 @@ public sealed class CachingHibpPrefixRangeHandlerMetricsTests
         var bytesSaved = Assert.Single(
             capture.LongMeasurements,
             m => m.Name == "hibp_range_cache.bytes_saved");
-        Assert.Equal(Encoding.UTF8.GetByteCount("Alpha:1"), bytesSaved.Value);
+        Assert.Equal(Encoding.UTF8.GetByteCount(AlphaBody), bytesSaved.Value);
     }
 
     [Fact]
@@ -184,7 +189,7 @@ public sealed class CachingHibpPrefixRangeHandlerMetricsTests
             options.FailSafeMaxDuration = TimeSpan.FromMinutes(1);
         });
         var inner = new StubHttpMessageHandler((index, _) => index == 0
-            ? OkWithConditionalMetadata("Alpha:1", "\"etag-a\"")
+            ? OkWithConditionalMetadata(AlphaBody, "\"etag-a\"")
             : throw new HttpRequestException("HIBP unavailable"));
         using var client = CreateClient(provider, inner, metrics);
         var uri = new Uri("https://example.com/range/ABCDE");
@@ -203,7 +208,7 @@ public sealed class CachingHibpPrefixRangeHandlerMetricsTests
         var bytesSaved = Assert.Single(
             capture.LongMeasurements,
             m => m.Name == "hibp_range_cache.bytes_saved");
-        Assert.Equal(Encoding.UTF8.GetByteCount("Alpha:1"), bytesSaved.Value);
+        Assert.Equal(Encoding.UTF8.GetByteCount(AlphaBody), bytesSaved.Value);
     }
 
     [Fact]
@@ -248,7 +253,7 @@ public sealed class CachingHibpPrefixRangeHandlerMetricsTests
             options.FailSafeMaxDuration = TimeSpan.FromMinutes(1);
         });
         var inner = new StubHttpMessageHandler((index, _) => index == 0
-            ? Ok("Alpha:1")
+            ? Ok(AlphaBody)
             : new HttpResponseMessage(HttpStatusCode.NotModified));
         using var client = CreateClient(provider, inner, metrics);
         var uri = new Uri("https://example.com/range/ABCDE");
@@ -281,8 +286,8 @@ public sealed class CachingHibpPrefixRangeHandlerMetricsTests
             options.FailSafeMaxDuration = TimeSpan.FromMinutes(1);
         });
         var inner = new StubHttpMessageHandler((index, _) => index == 0
-            ? Ok("Alpha:1")
-            : Ok("Beta:22"));
+            ? Ok(AlphaBody)
+            : Ok(Beta22Body));
         using var client = CreateClient(provider, inner, metrics);
         var uri = new Uri("https://example.com/range/ABCDE");
 
@@ -290,8 +295,8 @@ public sealed class CachingHibpPrefixRangeHandlerMetricsTests
         await Task.Delay(TimeSpan.FromMilliseconds(300));
         string secondBody = await SendAsync(client, uri);
 
-        Assert.Equal("Alpha:1", firstBody);
-        Assert.Equal("Beta:22", secondBody);
+        Assert.Equal(AlphaBody, firstBody);
+        Assert.Equal(Beta22Body, secondBody);
         Assert.Equal(2, inner.CallCount);
         var requests = capture.LongMeasurements
             .Where(m => m.Name == "hibp_range_cache.requests")
@@ -299,6 +304,42 @@ public sealed class CachingHibpPrefixRangeHandlerMetricsTests
         Assert.Equal(2, requests.Count);
         Assert.Equal("miss", requests[0].Tags["outcome"]);
         Assert.Equal("refreshed", requests[1].Tags["outcome"]);
+    }
+
+    [Fact]
+    public async Task SendAsync_RecordsBypass_ForNonOkSuccessAndMalformedOkResponses()
+    {
+        using var capture = new MetricsCapture();
+        using var metrics = new HibpRangeCacheMetrics();
+        await using ServiceProvider provider = CreateProvider();
+        var inner = new StubHttpMessageHandler((index, _) => index switch
+        {
+            0 => new HttpResponseMessage(HttpStatusCode.NoContent)
+            {
+                Content = new StringContent(string.Empty, Encoding.UTF8)
+            },
+            1 => new HttpResponseMessage(HttpStatusCode.PartialContent)
+            {
+                Content = new StringContent(AlphaBody, Encoding.UTF8)
+            },
+            _ => Ok("not a valid range")
+        });
+        using var client = CreateClient(provider, inner, metrics);
+        var uri = new Uri("https://example.com/range/ABCDE");
+
+        await SendAsync(client, uri);
+        await SendAsync(client, uri);
+        await SendAsync(client, uri);
+
+        var requests = capture.LongMeasurements
+            .Where(m => m.Name == "hibp_range_cache.requests")
+            .ToList();
+        Assert.Equal(3, requests.Count);
+        Assert.All(requests, request => Assert.Equal("bypass", request.Tags["outcome"]));
+        Assert.DoesNotContain(
+            capture.LongMeasurements,
+            m => m.Name == "hibp_range_cache.bytes_saved");
+        Assert.Equal(3, inner.CallCount);
     }
 
     private static ServiceProvider CreateProvider(

@@ -13,20 +13,23 @@ internal sealed class NtlmPasswordHasher : IHibpPasswordHasher
     {
         ArgumentNullException.ThrowIfNull(password);
 
+        var digest = new MD4Digest();
         byte[] buffer = Encoding.Unicode.GetBytes(password);
         Span<byte> hash = stackalloc byte[HashSizeInBytes];
         try
         {
-            var digest = new MD4Digest();
             digest.BlockUpdate(buffer);
             digest.DoFinal(hash);
 
+            // Managed strings (the password and the returned hex hash) cannot be reliably
+            // zeroed; only the byte buffers and digest state are cleared.
             return Convert.ToHexString(hash);
         }
         finally
         {
             CryptographicOperations.ZeroMemory(hash);
             CryptographicOperations.ZeroMemory(buffer);
+            digest.Reset();
         }
     }
 }
