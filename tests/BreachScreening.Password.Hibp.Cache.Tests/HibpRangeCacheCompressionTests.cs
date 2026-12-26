@@ -177,4 +177,63 @@ public sealed class HibpRangeCacheCompressionTests
         Assert.Throws<InvalidDataException>(
             () => HibpRangeCacheCompression.Decompress(corrupt));
     }
+
+    [Fact]
+    public void Decompress_ThrowsInvalidDataException_WhenGzipTrailerIsMissing()
+    {
+        byte[] raw = CreateRawBody();
+        byte[] stored = HibpRangeCacheCompression.Compress(
+            raw,
+            HibpRangeCacheCompressionSettings.Default);
+        byte[] truncated = stored[..^8];
+
+        Assert.Throws<InvalidDataException>(
+            () => HibpRangeCacheCompression.Decompress(truncated));
+    }
+
+    [Fact]
+    public void Decompress_ThrowsInvalidDataException_WhenGzipCrcIsCorrupted()
+    {
+        byte[] raw = CreateRawBody();
+        byte[] stored = HibpRangeCacheCompression.Compress(
+            raw,
+            HibpRangeCacheCompressionSettings.Default);
+        byte[] corrupted = stored.ToArray();
+        corrupted[^8] ^= 0xFF;
+
+        Assert.Throws<InvalidDataException>(
+            () => HibpRangeCacheCompression.Decompress(corrupted));
+    }
+
+    [Fact]
+    public void Decompress_ThrowsInvalidDataException_WhenExtraDataFollowsGzipMember()
+    {
+        byte[] raw = CreateRawBody();
+        byte[] stored = HibpRangeCacheCompression.Compress(
+            raw,
+            HibpRangeCacheCompressionSettings.Default);
+        byte[] withTrailingData = [.. stored, 0x00];
+
+        Assert.Throws<InvalidDataException>(
+            () => HibpRangeCacheCompression.Decompress(withTrailingData));
+    }
+
+    [Fact]
+    public void Decompress_ThrowsInvalidDataException_WhenExtraGzipMemberFollows()
+    {
+        byte[] raw = CreateRawBody();
+        byte[] stored = HibpRangeCacheCompression.Compress(
+            raw,
+            HibpRangeCacheCompressionSettings.Default);
+        byte[] concatenated = [.. stored, .. stored];
+
+        Assert.Throws<InvalidDataException>(
+            () => HibpRangeCacheCompression.Decompress(concatenated));
+    }
+
+    private static byte[] CreateRawBody()
+    {
+        const string line = "003CD215739D7C1B2218670D26F81408237:2\r\n";
+        return Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat(line, 500)));
+    }
 }

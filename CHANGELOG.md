@@ -12,10 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Added `PasswordScreeningStatus.NoDecision` (`3`) and `PasswordScreeningResult.NoDecision` so composer providers can abstain and let later providers decide without recording a failure; composite screening continues on `NoDecision`, preserves the first `NotVerified` failure reason, and returns `NotBreached` when all providers return `NoDecision`.
-- Added `BreachScreening.Password.Blacklist` package with 1,000 embedded XxHash128 (128-bit) common-password hashes as generated C# base64 data (no plaintext), `BreachScreening.Password` compatibility via `AddBlacklistPasswordScreening()`, optional `BlacklistPasswordScreeningOptions`/additional-password configuration (up to 1,000,000 entries) with `IValidateOptions` and `ValidateOnStart`, provider priority via `IPasswordScreeningProvider.Order` and `PasswordScreeningProviderOrders` constants making blacklist first regardless of registration order, and `Breached(1)`/`NoDecision` semantics; wired into unit/integration tests, package smoke, trim analysis, and the MVC sample.
+- Added `BreachScreening.Password.Blacklist` package with 1,000 embedded XxHash128 (128-bit) common-password hashes as an embedded binary resource (no plaintext), `BreachScreening.Password` compatibility via `AddBlacklistPasswordScreening()`, optional `BlacklistPasswordScreeningOptions`/additional-password configuration (up to 1,000,000 entries) with `IValidateOptions` and `ValidateOnStart`, provider priority via `IPasswordScreeningProvider.Order` and `PasswordScreeningProviderOrders` constants making blacklist first regardless of registration order, and `Breached(1)`/`NoDecision` semantics; wired into unit/integration tests, package smoke, trim analysis, and the MVC sample.
 
 ### Changed
 
+- Lowered `PasswordScreeningContext.MaxPasswordLength` from 1024 to 128 characters.
 - Clarified that `HibpRangeCacheOptions.FailSafeMaxDuration` is the total cache lifetime from the last write or successful `304` revalidation, not an additional stale window after `Duration`; with the defaults, stale fallback is available for roughly 4 days after 72-hour freshness expires.
 - Clarified oversized-response behavior in the technical documentation: `invalid_response` without the cache package, and `Unavailable` (not cached) when the cache handler enforces the 1 MiB cap.
 - Rephrased the core package README so internal provider composition is described through the public `IPasswordScreeningService`/`AddPasswordScreening()` contract.

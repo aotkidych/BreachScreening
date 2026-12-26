@@ -8,10 +8,8 @@ internal sealed class HibpRangeSuffixMatcher
     // Longest valid line: suffix (up to 39 chars) + ':' + int count (up to 10 digits) = 50 chars.
     internal const int MaxLineLength = 128;
 
-    // 1 MiB: real HIBP range responses are ~69-105 KB with padding (recorded fixtures:
-    // ~82 KB SHA-1, ~69 KB NTLM), so this leaves ~10x headroom.
-    // Keep in sync with CachingHibpPrefixRangeHandler.MaxResponseBodyBytes (same limit, measured in bytes).
-    // ResponseSizeLimitContractTests enforces equality.
+    // 1 MiB: ~10x headroom over padded HIBP responses (~69-105 KB).
+    // Keep in sync with CachingHibpPrefixRangeHandler.MaxResponseBodyBytes; enforced by ResponseSizeLimitContractTests.
     internal const int MaxResponseChars = 1024 * 1024;
 
     public async Task<PasswordScreeningResult> MatchAsync(Stream responseStream, string suffix, CancellationToken cancellationToken)

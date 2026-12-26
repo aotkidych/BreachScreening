@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
+using Microsoft.IO;
 
 namespace BreachScreening.Password.Hibp.Cache.Internal;
 
@@ -8,9 +9,15 @@ namespace BreachScreening.Password.Hibp.Cache.Internal;
 /// </summary>
 internal static class HibpRangeCacheCompression
 {
-    private const byte GZipMagic0 = 0x1F;
-    private const byte GZipMagic1 = 0x8B;
-    private const int GZipTrailerLength = 8;
+    private static readonly RecyclableMemoryStreamManager StreamManager = new(
+        new RecyclableMemoryStreamManager.Options
+        {
+            BlockSize = 16 * 1024,
+            LargeBufferMultiple = 64 * 1024,
+            MaximumBufferSize = CachingHibpPrefixRangeHandler.MaxResponseBodyBytes,
+            MaximumSmallPoolFreeBytes = 4 * 1024 * 1024,
+            MaximumLargePoolFreeBytes = 8 * 1024 * 1024
+        });
 
     internal static byte[] Compress(
         byte[] rawBody,
@@ -23,7 +30,7 @@ internal static class HibpRangeCacheCompression
             return rawBody;
         }
 
-        using var output = new MemoryStream();
+        using RecyclableMemoryStream output = StreamManager.GetStream();
         using (var gzip = new GZipStream(output, settings.Level, leaveOpen: true))
         {
             gzip.Write(rawBody, 0, rawBody.Length);
@@ -40,7 +47,8 @@ internal static class HibpRangeCacheCompression
             return storedBody;
         }
 
-        int originalLength = checked((int)GetOriginalLength(storedBody));
+        int originalLength = GetOriginalLength(storedBody);
+
         byte[] raw = new byte[originalLength];
         using var input = new MemoryStream(storedBody, writable: false);
         using var gzip = new GZipStream(input, CompressionMode.Decompress);
@@ -70,26 +78,29 @@ internal static class HibpRangeCacheCompression
         return raw;
     }
 
-    internal static long GetOriginalLength(byte[] storedBody)
+    internal static int GetOriginalLength(byte[] storedBody)
     {
         if (!IsCompressed(storedBody) || storedBody.Length < 18)
         {
             return storedBody.Length;
         }
 
+        // ISIZE is the final little-endian uint32 of the gzip trailer.
         uint length = BinaryPrimitives.ReadUInt32LittleEndian(
-            storedBody.AsSpan(storedBody.Length - (GZipTrailerLength - 4), 4));
+            storedBody.AsSpan(
+                storedBody.Length - GZipFormat.OriginalSizeOffsetFromEnd,
+                GZipFormat.OriginalSizeFieldLength));
         if (length > CachingHibpPrefixRangeHandler.MaxResponseBodyBytes)
         {
             throw new InvalidDataException(
                 $"The cached HIBP range response exceeded the maximum supported size of {CachingHibpPrefixRangeHandler.MaxResponseBodyBytes} bytes.");
         }
 
-        return length;
+        return (int)length;
     }
 
     internal static bool IsCompressed(ReadOnlySpan<byte> storedBody) =>
         storedBody.Length >= 2
-        && storedBody[0] == GZipMagic0
-        && storedBody[1] == GZipMagic1;
+        && storedBody[0] == GZipFormat.HeaderMagicFirstByte
+        && storedBody[1] == GZipFormat.HeaderMagicSecondByte;
 }

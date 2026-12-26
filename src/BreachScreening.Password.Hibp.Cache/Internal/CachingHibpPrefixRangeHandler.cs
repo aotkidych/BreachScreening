@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.IO.Compression;
 using System.Net;
 using Microsoft.Extensions.Logging;
@@ -11,10 +12,8 @@ namespace BreachScreening.Password.Hibp.Cache.Internal;
 /// </summary>
 internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
 {
-    // 1 MiB: real HIBP range responses are ~69-105 KB with padding (recorded fixtures:
-    // ~82 KB SHA-1, ~69 KB NTLM), so this leaves ~10x headroom.
-    // Keep in sync with HibpRangeSuffixMatcher.MaxResponseChars (same limit, measured in chars).
-    // ResponseSizeLimitContractTests enforces equality.
+    // 1 MiB: ~10x headroom over padded HIBP responses (~69-105 KB).
+    // Keep in sync with HibpRangeSuffixMatcher.MaxResponseChars; enforced by ResponseSizeLimitContractTests.
     internal const int MaxResponseBodyBytes = 1024 * 1024;
 
     private readonly IFusionCache _cache;
@@ -77,7 +76,7 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
 
             if (fresh is not null)
             {
-                long originalLength = HibpRangeCacheCompression.GetOriginalLength(fresh.Body);
+                int originalLength = HibpRangeCacheCompression.GetOriginalLength(fresh.Body);
                 _metrics?.Record(HibpRangeCacheOutcome.Hit, originalLength);
                 return CreateCachedOkResponse(fresh.Body);
             }
@@ -137,7 +136,7 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
                 token: cancellationToken)
                 .ConfigureAwait(false);
 
-            long originalLength = HibpRangeCacheCompression.GetOriginalLength(cached.Body);
+            int originalLength = HibpRangeCacheCompression.GetOriginalLength(cached.Body);
             _metrics?.Record(HibpRangeCacheOutcome.Revalidated, originalLength);
             return CreateCachedOkResponse(cached.Body);
         }
@@ -154,7 +153,8 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
             string? responseEtag = response.Headers.ETag?.ToString();
             DateTimeOffset? responseLastModified = response.Content.Headers.LastModified;
 
-            if (response.Content.Headers.ContentLength is > MaxResponseBodyBytes)
+            long? contentLength = response.Content.Headers.ContentLength;
+            if (contentLength is > MaxResponseBodyBytes)
             {
                 responseTooLarge = true;
                 throw new HttpRequestException(
@@ -167,27 +167,34 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
                 await using Stream contentStream = await response.Content
                     .ReadAsStreamAsync(cancellationToken)
                     .ConfigureAwait(false);
-                using var buffer = new MemoryStream();
-                byte[] chunk = new byte[16 * 1024];
-
-                int total = 0;
-                int read;
-                while ((read = await contentStream
-                    .ReadAsync(chunk, cancellationToken)
-                    .ConfigureAwait(false)) > 0)
+                int initialCapacity = contentLength is > 0 ? (int)contentLength.Value : 0;
+                using var buffer = new MemoryStream(initialCapacity);
+                byte[] chunk = ArrayPool<byte>.Shared.Rent(16 * 1024);
+                try
                 {
-                    total += read;
-                    if (total > MaxResponseBodyBytes)
+                    int total = 0;
+                    int read;
+                    while ((read = await contentStream
+                        .ReadAsync(chunk, cancellationToken)
+                        .ConfigureAwait(false)) > 0)
                     {
-                        responseTooLarge = true;
-                        throw new HttpRequestException(
-                            $"The HIBP range response exceeded the maximum supported size of {MaxResponseBodyBytes} bytes.");
+                        total += read;
+                        if (total > MaxResponseBodyBytes)
+                        {
+                            responseTooLarge = true;
+                            throw new HttpRequestException(
+                                $"The HIBP range response exceeded the maximum supported size of {MaxResponseBodyBytes} bytes.");
+                        }
+
+                        buffer.Write(chunk, 0, read);
                     }
 
-                    buffer.Write(chunk, 0, read);
+                    body = buffer.ToArray();
                 }
-
-                body = buffer.ToArray();
+                finally
+                {
+                    ArrayPool<byte>.Shared.Return(chunk);
+                }
             }
             catch (Exception ex) when (cached is not null
                 && !responseTooLarge
@@ -237,7 +244,7 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
             exception,
             "HIBP range request failed; serving the stale cached response.");
 
-        long originalLength = HibpRangeCacheCompression.GetOriginalLength(cached.Body);
+        int originalLength = HibpRangeCacheCompression.GetOriginalLength(cached.Body);
         _metrics?.Record(HibpRangeCacheOutcome.Stale, originalLength);
         return CreateCachedOkResponse(cached.Body);
     }
