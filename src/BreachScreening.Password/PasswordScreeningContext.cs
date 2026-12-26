@@ -8,7 +8,7 @@ public sealed class PasswordScreeningContext
     /// <summary>
     /// Maximum supported password length in UTF-16 code units. Longer passwords are rejected to bound hashing cost.
     /// </summary>
-    public const int MaxPasswordLength = 1024;
+    public const int MaxPasswordLength = 128;
 
     public PasswordScreeningContext(string password)
     {

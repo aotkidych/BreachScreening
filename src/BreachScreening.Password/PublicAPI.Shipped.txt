@@ -14,7 +14,7 @@ BreachScreening.Password.PasswordScreeningStatus
 BreachScreening.Password.PasswordScreeningStatus.Breached = 2 -> BreachScreening.Password.PasswordScreeningStatus
 BreachScreening.Password.PasswordScreeningStatus.NotBreached = 1 -> BreachScreening.Password.PasswordScreeningStatus
 BreachScreening.Password.PasswordScreeningStatus.NotVerified = 0 -> BreachScreening.Password.PasswordScreeningStatus
-const BreachScreening.Password.PasswordScreeningContext.MaxPasswordLength = 1024 -> int
+const BreachScreening.Password.PasswordScreeningContext.MaxPasswordLength = 128 -> int
 const BreachScreening.Password.PasswordScreeningFailureReasons.InvalidResponse = "invalid_response" -> string!
 const BreachScreening.Password.PasswordScreeningFailureReasons.RateLimited = "rate_limited" -> string!
 const BreachScreening.Password.PasswordScreeningFailureReasons.Timeout = "timeout" -> string!

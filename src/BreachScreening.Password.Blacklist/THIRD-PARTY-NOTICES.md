@@ -1,6 +1,6 @@
 # Third-party notices
 
-The embedded hashed common-password list in `Internal/EmbeddedCommonPasswordHashes.cs` is derived from the first 1,000 entries of the SecLists password list:
+The embedded hashed common-password list in `Data/EmbeddedCommonPasswordHashes.bin` is derived from the first 1,000 entries of the SecLists password list:
 
 - Source: <https://github.com/danielmiessler/SecLists/blob/master/Passwords/Common-Credentials/Pwdb_top-1000.txt>
 - Project: SecLists (<https://github.com/danielmiessler/SecLists>)

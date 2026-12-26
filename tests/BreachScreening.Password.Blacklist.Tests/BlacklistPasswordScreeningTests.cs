@@ -60,7 +60,11 @@ public sealed class BlacklistPasswordScreeningTests
     [Fact]
     public void EmbeddedCommonPasswordHashes_HasExpectedShape()
     {
-        byte[] bytes = Convert.FromBase64String(EmbeddedCommonPasswordHashes.HashesBase64);
+        using Stream stream = typeof(BlacklistPasswordHashBuilder).Assembly
+            .GetManifestResourceStream(BlacklistPasswordHashBuilder.EmbeddedHashesResourceName)
+            ?? throw new InvalidOperationException("Embedded hashes resource was not found.");
+        byte[] bytes = new byte[stream.Length];
+        stream.ReadExactly(bytes);
         Assert.Equal(1000 * 16, bytes.Length);
 
         var hashes = new UInt128[1000];

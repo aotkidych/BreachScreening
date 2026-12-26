@@ -185,7 +185,7 @@ Provider checklist:
 
 ### Common-password blacklist pre-check
 
-`BreachScreening.Password.Blacklist` embeds 1,000 XxHash128 (128-bit) hashes of the most common passwords as generated C# base64 data (no plaintext). Its provider uses `Order = PasswordScreeningProviderOrders.First`, so the composite runs it before HIBP and other providers regardless of registration order; common passwords short-circuit HIBP, the cache, and the rate limiter:
+`BreachScreening.Password.Blacklist` embeds 1,000 XxHash128 (128-bit) hashes of the most common passwords as an embedded binary resource (no plaintext). Its provider uses `Order = PasswordScreeningProviderOrders.First`, so the composite runs it before HIBP and other providers regardless of registration order; common passwords short-circuit HIBP, the cache, and the rate limiter:
 
 ```csharp
 using BreachScreening.Password.Blacklist;
@@ -240,7 +240,7 @@ For a blacklisted password, the blacklist returns `Breached(1)` and HIBP, the HI
 
 ## ASP.NET Core Identity integration
 
-Passwords are limited to `PasswordScreeningContext.MaxPasswordLength` characters (1,024). Longer values are rejected by `PasswordScreeningContext` with `ArgumentOutOfRangeException`; the Identity validator rejects them with error code `PasswordTooLong` without calling the screening service.
+Passwords are limited to `PasswordScreeningContext.MaxPasswordLength` characters (128). Longer values are rejected by `PasswordScreeningContext` with `ArgumentOutOfRangeException`; the Identity validator rejects them with error code `PasswordTooLong` without calling the screening service.
 
 ```csharp
 services.AddPasswordScreeningValidator<ApplicationUser>();

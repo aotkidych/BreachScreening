@@ -2,7 +2,7 @@
 
 Local common-password blacklist pre-check provider for `BreachScreening.Password`.
 
-The package embeds 1,000 XxHash128 (128-bit) common-password hashes as generated C# data (no plaintext). A match returns `Breached(1)` without calling later providers; a miss returns `NoDecision` so the composite continues.
+The package embeds 1,000 XxHash128 (128-bit) common-password hashes as an embedded binary resource (no plaintext). A match returns `Breached(1)` without calling later providers; a miss returns `NoDecision` so the composite continues.
 
 ## Install
 
@@ -65,7 +65,7 @@ Large lists are hashed once when the provider resolves its options, adding one-t
 
 ## Embedded list
 
-Generated from the first 1,000 entries of SecLists `Pwdb_top-1000.txt`, XxHash128 hashed, sorted, and stored as one base64-encoded payload decoded once into a `FrozenSet<UInt128>`. See `THIRD-PARTY-NOTICES.md` for source and license details.
+Generated from the first 1,000 entries of SecLists `Pwdb_top-1000.txt`, XxHash128 hashed, sorted, and stored as an embedded binary resource of 16-byte big-endian records, loaded once into a `FrozenSet<UInt128>`. See `THIRD-PARTY-NOTICES.md` for source and license details.
 
 ## More documentation
 

@@ -8,18 +8,20 @@ namespace BreachScreening.Password.Blacklist.Internal;
 
 internal static class BlacklistPasswordHashBuilder
 {
-    private static readonly FrozenSet<UInt128> EmbeddedHashes = LoadEmbeddedHashes();
-    private static readonly int MaxPasswordByteCount =
-        Encoding.UTF8.GetMaxByteCount(PasswordScreeningContext.MaxPasswordLength);
+    internal const string EmbeddedHashesResourceName = "BreachScreening.Password.Blacklist.Data.EmbeddedCommonPasswordHashes.bin";
 
-    public static FrozenSet<UInt128> Create(string[] passwords)
+    private static readonly FrozenSet<UInt128> EmbeddedHashes = LoadEmbeddedHashes();
+    private static readonly int MaxPasswordByteCount = Encoding.UTF8.GetMaxByteCount(
+        PasswordScreeningContext.MaxPasswordLength);
+
+    public static FrozenSet<UInt128> Create(ICollection<string> passwords)
     {
-        if (passwords.Length == 0)
+        if (passwords.Count == 0)
         {
             return EmbeddedHashes;
         }
 
-        var hashes = new HashSet<UInt128>(EmbeddedHashes.Count + passwords.Length);
+        var hashes = new HashSet<UInt128>(EmbeddedHashes.Count + passwords.Count);
         hashes.UnionWith(EmbeddedHashes);
         foreach (string password in passwords)
         {
@@ -63,11 +65,18 @@ internal static class BlacklistPasswordHashBuilder
 
     private static FrozenSet<UInt128> LoadEmbeddedHashes()
     {
-        byte[] bytes = Convert.FromBase64String(EmbeddedCommonPasswordHashes.HashesBase64);
-        var hashes = new HashSet<UInt128>(bytes.Length / 16);
-        for (int offset = 0; offset < bytes.Length; offset += 16)
+        using Stream stream = typeof(BlacklistPasswordHashBuilder).Assembly
+            .GetManifestResourceStream(EmbeddedHashesResourceName)
+            ?? throw new InvalidOperationException(
+                $"Embedded resource '{EmbeddedHashesResourceName}' was not found.");
+        byte[] bytes = new byte[stream.Length];
+        stream.ReadExactly(bytes);
+
+        var hashes = new UInt128[bytes.Length / 16];
+        for (int index = 0; index < hashes.Length; index++)
         {
-            hashes.Add(BinaryPrimitives.ReadUInt128BigEndian(bytes.AsSpan(offset, 16)));
+            hashes[index] = BinaryPrimitives.ReadUInt128BigEndian(
+                bytes.AsSpan(index * 16, 16));
         }
 
         return hashes.ToFrozenSet();
