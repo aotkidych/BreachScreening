@@ -11,14 +11,15 @@ description: Why BreachScreening exists — privacy-preserving password breach s
 
 Passwords leak in data breaches all the time. When an application lets someone choose a password that already appears in a public breach, it quietly hands attackers a working credential — and because people reuse passwords, that one mistake can expose other accounts too.
 
-ASP.NET Core Identity handles password validation, hashing, lockout, and reset flows well, but it does not check whether a password has already been breached. Adding that check sounds simple until the real questions show up:
+ASP.NET Core Identity handles password validation, hashing, lockout, and reset flows well, but it does not check whether a password has already been breached. A production-ready implementation has to handle more than a single HTTP call:
 
-- **How do you check a password without sending it to a third party?**
-- **What happens when the breach service is unavailable?** Rejecting every password can lock users out; accepting every password weakens the protection.
-- **How do you avoid turning every password attempt into an outbound API call?**
-- **How do you make the behavior observable in production?**
+- **Private lookups.** Hash locally and send only a prefix to HIBP using k-anonymity; never transmit the password or full hash.
+- **Composable providers.** Run an embedded common-password blacklist first, then HIBP, with priority ordering and deterministic fallback for custom providers.
+- **Explicit failure policy.** Let the host allow, reject, or allow-with-required-change when screening cannot be verified.
+- **Controlled outbound traffic.** Bound requests with outbound rate limiting, optional FusionCache response caching, configurable timeouts, and host-configured HTTP resilience.
+- **Bounded and observable behavior.** Enforce input, response-size, and HTTPS constraints while exposing standard .NET metrics and `ILogger` logs through host-configured telemetry.
 
-BreachScreening is the library built around those questions.
+BreachScreening packages these pieces for .NET and ASP.NET Core Identity.
 
 ## What it does
 
@@ -32,11 +33,11 @@ This supports the compromised-password blocklist check described in [NIST SP 800
 
 ## Design principles
 
-- **Privacy first.** No password or full hash leaves the application; HTTPS is enforced by default.
-- **The host owns the failure policy.** When screening cannot be verified, the application chooses to allow the password, reject it, or allow it while requiring a password change later.
-- **Small, focused packages.** Core contracts are separate from the HIBP provider, the optional cache package, and the Identity integration.
-- **Production-ready where it matters.** Outbound rate limiting, bounded response parsing, caching, timeouts, metrics, and logging are available without requiring a specific telemetry backend.
-- **No hidden telemetry.** Metrics are emitted through standard .NET `System.Diagnostics.Metrics` and `ILogger<T>`; collection depends on the host subscribing.
+- **Privacy by design.** Hash locally and send only the configured hash prefix; passwords and full hashes never leave the process. HIBP base addresses must use HTTPS unless the host explicitly enables `AllowInsecureHttp`.
+- **Host-controlled policy.** Screening returns `Breached`, `NotBreached`, or `NotVerified` with a failure reason; the host decides whether unverified passwords are allowed, rejected, or allowed with a required password change.
+- **Composable, not monolithic.** Core contracts, the HIBP provider, the local blacklist, optional caching, and Identity integration are separate packages. Providers can be added or reordered, and the HTTP pipeline can be combined with host-configured resilience.
+- **Safe defaults with explicit bounds.** Outbound HIBP requests are rate-limited by default; password length (128 chars), response size (1 MiB), and line length (128 chars) are bounded and validated.
+- **Standard, host-owned observability.** Metrics use `System.Diagnostics.Metrics` and logs use `ILogger<T>`; instruments are collected only when the host subscribes, with no dependency on a specific telemetry backend.
 
 ## Learn more
 
