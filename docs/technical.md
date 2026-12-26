@@ -4,6 +4,30 @@ BreachScreening is a .NET library for checking whether passwords appear in known
 
 The HIBP provider uses the [Have I Been Pwned Pwned Passwords API](https://haveibeenpwned.com/API/v3#PwnedPasswords). Password breach data is provided by [Have I Been Pwned](https://haveibeenpwned.com/); this project is not affiliated with or endorsed by Have I Been Pwned.
 
+## Contents
+
+- [How k-anonymity works](#how-k-anonymity-works)
+- [Package architecture](#package-architecture)
+- [Provider composition](#provider-composition)
+  - [Creating and registering a custom provider](#creating-and-registering-a-custom-provider)
+  - [Common-password blacklist pre-check](#common-password-blacklist-pre-check)
+- [ASP.NET Core Identity integration](#aspnet-core-identity-integration)
+- [Metrics](#metrics)
+  - [HTTP client metrics](#http-client-metrics)
+- [Logging](#logging)
+- [HTTP resilience](#http-resilience)
+- [Rate limiting and throttling](#rate-limiting-and-throttling)
+- [Optional response caching](#optional-response-caching)
+  - [Extending FusionCache configuration](#extending-fusioncache-configuration)
+  - [Cache schema](#cache-schema)
+  - [Distributed cache (L2)](#distributed-cache-l2)
+  - [Is caching worth it?](#is-caching-worth-it)
+  - [Cache memory estimate](#cache-memory-estimate)
+  - [Why cache prefix-range responses](#why-cache-prefix-range-responses)
+  - [Cache metrics](#cache-metrics)
+- [Building and testing locally](#building-and-testing-locally)
+  - [Test-quality and API gates](#test-quality-and-api-gates)
+
 ## How k-anonymity works
 
 ![K-anonymity password screening flow](k-anonymity.svg)
@@ -496,6 +520,70 @@ Keep `DefaultEntryOptions` values such as `Duration`, `FailSafeMaxDuration`, `Ma
 Invalid option values fail startup with `OptionsValidationException`.
 
 `FailSafeMaxDuration` is the total cache lifetime from the last write or successful `304` revalidation, not an additional stale TTL on top of `Duration`. With the defaults (`Duration = 72h`, `FailSafeMaxDuration = 7d`), stale fallback is available for roughly 4 days after an entry becomes stale; setting both values equal leaves no stale-fallback window.
+
+### Cache schema
+
+```text
+CachingHibpPrefixRangeHandler - cache schema
+
+Key:
+  KeyPrefix + RequestUri.AbsoluteUri + "|" + Add-Padding value
+  (default prefix: "BreachScreening.Password.Hibp:range:"; absent header => "false")
+
+Value:
+  HibpRangeCacheEntry { Body, ETag, LastModified }
+  Body: raw bytes, or gzip bytes when smaller and compression is enabled
+
+Storage:
+  Dedicated named FusionCache + dedicated MemoryCache
+  MaxEntries default: 1024
+  Duration default: 72 hours
+  FailSafeMaxDuration default: 7 days (total lifetime)
+```
+
+Request flow:
+
+```text
+GET request with URI
+  |
+  +-- not GET / no URI ----------------------> bypass cache
+  |
+  +-- read cache entry
+        |
+        +-- fresh entry --------------------> return cached 200 (no HTTP call)
+        |
+        +-- no entry / stale entry
+              |
+              +-- has ETag or Last-Modified?
+              |     yes -> conditional GET (If-None-Match / If-Modified-Since)
+              |     no  -> unconditional GET
+              |
+              +-- transport failure (HttpRequestException / IOException)
+              |     with cached entry -> return stale cached 200, timers unchanged
+              |
+              +-- 304 Not Modified -> reuse cached body, restart timers
+              |     (passed through if no cached conditional metadata)
+              |
+              +-- non-success -> bypass, return response
+              |
+              +-- 2xx success and body <= 1 MiB
+                    -> compress if smaller
+                    -> store new entry with ETag/Last-Modified
+                    -> return 200
+```
+
+Entry lifetime:
+
+```text
+write / successful 304 revalidation
+  |
+  |-- 0 .. Duration ------------------> fresh: served directly from memory
+  |
+  |-- Duration .. FailSafeMaxDuration -> stale: refetch or conditional revalidate;
+  |                                      cached body served only on transport failure
+  |
+  +-- after FailSafeMaxDuration -------> evicted / unavailable
+```
 
 `CompressionEnabled` and `CompressionLevel` apply only to new cache writes. Reads always detect gzip magic and decompress, so existing compressed entries remain readable after compression is disabled or the level is changed; raw, gzip-compressed, and mixed-level entries can coexist. `CompressionLevel.NoCompression` disables compression for new writes, and a response that does not shrink is stored raw. Changing or disabling compression does not rewrite existing entries: they keep their current encoding until replaced by a fresh `200`, evicted, or expired (`304 Not Modified` re-saves the existing entry unchanged). Changing levels only affects size and CPU of new writes; `Fastest` stores larger bodies, and `SmallestSize` is not guaranteed smaller than `Optimal` for every payload.
 

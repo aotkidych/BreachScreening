@@ -24,6 +24,8 @@ internal sealed class HibpRangeSuffixMatcher
         // Keep looping while characters were read and the body length is still below the max.
         while ((read = await reader.ReadAsync(chunk.AsMemory(), cancellationToken).ConfigureAwait(false)) > 0)
         {
+            // Enforce the 1 MiB (MaxResponseChars) response-size cap: an oversized body is
+            // rejected as InvalidResponse rather than parsed or truncated.
             if (body.Length + read > MaxResponseChars)
             {
                 return PasswordScreeningResult.NotVerified(PasswordScreeningFailureReasons.InvalidResponse);

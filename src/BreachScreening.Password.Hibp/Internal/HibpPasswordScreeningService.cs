@@ -56,7 +56,8 @@ internal sealed class HibpPasswordScreeningService : IPasswordScreeningProvider
         string prefix = hashHex[..prefixLength];
         string suffix = hashHex[prefixLength..];
 
-        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(
+            cancellationToken);
         if (_options.Timeout != Timeout.InfiniteTimeSpan)
         {
             timeoutCts.CancelAfter(_options.Timeout);
@@ -154,6 +155,9 @@ internal sealed class HibpPasswordScreeningService : IPasswordScreeningProvider
         }
         catch (Exception ex)
         {
+            // Optional host mapper (nullable delegate): return a failure reason to report
+            // NotVerified, or null/whitespace when the mapper is absent or does not map this
+            // exception so the original exception propagates.
             string? failureReason = _options.ExceptionFailureReasonMapper?.Invoke(ex);
             if (string.IsNullOrWhiteSpace(failureReason))
             {

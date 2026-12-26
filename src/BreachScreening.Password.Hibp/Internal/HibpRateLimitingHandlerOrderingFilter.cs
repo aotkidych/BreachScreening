@@ -39,16 +39,16 @@ internal sealed class HibpRateLimitingHandlerOrderingFilter : IHttpMessageHandle
     private static void MoveRateLimitingHandlerToEnd(IList<DelegatingHandler> handlers)
     {
         // AdditionalHandlers index 0 is outermost and the last index is innermost.
-        for (int i = 0; i < handlers.Count; i++)
+        for (int index = 0; index < handlers.Count; index++)
         {
-            if (handlers[i] is RateLimiting.HibpRateLimitingHandler handler)
+            if (handlers[index] is RateLimiting.HibpRateLimitingHandler handler)
             {
                 int lastIndex = handlers.Count - 1;
-                if (i != lastIndex)
+                if (index != lastIndex)
                 {
                     // Preserve the existing handler instance and relative order of all
                     // other handlers while making the rate limiter innermost.
-                    handlers.RemoveAt(i);
+                    handlers.RemoveAt(index);
                     handlers.Add(handler);
                 }
 
