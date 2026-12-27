@@ -1,14 +1,18 @@
 using System.Text;
 using BreachScreening.Password;
 using BreachScreening.Password.Hibp.Internal;
+using Xunit.Abstractions;
 
 namespace BreachScreening.Password.Hibp.Tests.Contract;
 
-[Collection("HibpMetrics")]
-public sealed class AllocationGuardrailTests
+[CollectionDefinition("HibpAllocationGuardrail", DisableParallelization = true)]
+public sealed class HibpAllocationGuardrailCollection;
+
+[Collection("HibpAllocationGuardrail")]
+public sealed class AllocationGuardrailTests(ITestOutputHelper output)
 {
     private const string MatchingSuffix = "1E4C9B93F3F0682250B6CF8331B7EE68FD8";
-    private const long AllocationBoundBytes = 16 * 1024 * 1024;
+    private const long AllocationBoundBytes = 64 * 1024;
 
     [Fact]
     public void MatchAsync_AtMaximumResponseSize_AllocatesUnderFixedBound()
@@ -25,6 +29,7 @@ public sealed class AllocationGuardrailTests
         PasswordScreeningResult result = Parse(bytes);
         long allocated = GC.GetTotalAllocatedBytes(precise: true) - before;
 
+        output.WriteLine($"Maximum-size body parse allocated {allocated} bytes.");
         Assert.Equal(PasswordScreeningStatus.Breached, result.Status);
         Assert.Equal(1, result.Occurrences);
         Assert.True(

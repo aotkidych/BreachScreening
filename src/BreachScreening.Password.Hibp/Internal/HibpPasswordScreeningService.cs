@@ -21,10 +21,24 @@ internal sealed class HibpPasswordScreeningService : IPasswordScreeningProvider
         HibpPasswordScreeningOptions options,
         HibpPasswordScreeningMetrics metrics,
         ILogger<HibpPasswordScreeningService>? logger = null)
+        : this(httpClient, options, metrics, logger, validateOptions: true)
+    {
+    }
+
+    internal HibpPasswordScreeningService(
+        HttpClient httpClient,
+        HibpPasswordScreeningOptions options,
+        HibpPasswordScreeningMetrics metrics,
+        ILogger<HibpPasswordScreeningService>? logger,
+        bool validateOptions)
     {
         ArgumentNullException.ThrowIfNull(httpClient);
+        ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(metrics);
-        HibpPasswordScreeningOptionsValidator.Validate(options);
+        if (validateOptions)
+        {
+            HibpPasswordScreeningOptionsValidator.Validate(options);
+        }
 
         _httpClient = httpClient;
         _options = options;
@@ -179,11 +193,14 @@ internal sealed class HibpPasswordScreeningService : IPasswordScreeningProvider
 
         _metrics.Record(result, _options.HashAlgorithm, elapsed);
 
-        _logger.LogDebug(
-            "HIBP screening completed with {Status} for {Algorithm} in {ElapsedMilliseconds} ms.",
-            result.Status,
-            _options.HashAlgorithm,
-            elapsed.TotalMilliseconds);
+        if (_logger.IsEnabled(LogLevel.Debug))
+        {
+            _logger.LogDebug(
+                "HIBP screening completed with {Status} for {Algorithm} in {ElapsedMilliseconds} ms.",
+                result.Status,
+                _options.HashAlgorithm,
+                elapsed.TotalMilliseconds);
+        }
 
         return result;
     }

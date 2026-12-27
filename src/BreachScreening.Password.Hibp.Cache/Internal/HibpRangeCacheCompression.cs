@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Buffers.Binary;
 using System.IO.Compression;
 using Microsoft.IO;
@@ -40,8 +41,56 @@ internal static class HibpRangeCacheCompression
         return compressed.Length < rawBody.Length ? compressed : rawBody;
     }
 
+    internal static RecyclableMemoryStream GetBodyStream() => StreamManager.GetStream();
+
     internal static Stream OpenGZipDecompressedStream(byte[] storedBody) =>
         new GZipStream(new MemoryStream(storedBody, writable: false), CompressionMode.Decompress);
+
+    internal static RecyclableMemoryStream DecompressToStream(byte[] storedBody)
+    {
+        int originalLength = GetOriginalLength(storedBody);
+        RecyclableMemoryStream output = StreamManager.GetStream();
+        try
+        {
+            using var input = new MemoryStream(storedBody, writable: false);
+            using var gzip = new GZipStream(input, CompressionMode.Decompress);
+            byte[] chunk = ArrayPool<byte>.Shared.Rent(16 * 1024);
+            try
+            {
+                int total = 0;
+                int read;
+                while ((read = gzip.Read(chunk, 0, chunk.Length)) > 0)
+                {
+                    total += read;
+                    if (total > originalLength)
+                    {
+                        throw new InvalidDataException(
+                            "Cached HIBP range payload exceeded its declared length.");
+                    }
+
+                    output.Write(chunk, 0, read);
+                }
+
+                if (total != originalLength)
+                {
+                    throw new InvalidDataException(
+                        "Cached HIBP range payload length does not match its gzip trailer.");
+                }
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(chunk);
+            }
+
+            output.Position = 0;
+            return output;
+        }
+        catch
+        {
+            output.Dispose();
+            throw;
+        }
+    }
 
     internal static byte[] Decompress(byte[] storedBody)
     {

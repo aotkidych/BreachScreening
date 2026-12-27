@@ -11,37 +11,88 @@ internal sealed class HibpRangeSuffixMatcher
     // CachingHibpPrefixRangeHandler.MaxResponseBodyBytes (ResponseSizeLimitContractTests).
     internal const int MaxResponseChars = 1024 * 1024;
 
+    private static readonly PasswordScreeningResult InvalidResponseResult =
+        PasswordScreeningResult.NotVerified(PasswordScreeningFailureReasons.InvalidResponse);
+
     public async Task<PasswordScreeningResult> MatchAsync(Stream responseStream, string suffix, CancellationToken cancellationToken)
     {
         // leaveOpen keeps stream ownership with the caller.
         using var reader = new StreamReader(responseStream, leaveOpen: true);
 
-        // Read with a hard cap, then parse the full body.
-        char[] body = new char[4096];
-        int length = 0;
         char[] chunk = new char[4096];
+        char[] lineBuffer = new char[MaxLineLength + 1];
+        int lineLength = 0;
+        int totalChars = 0;
+        var foundValidEntry = false;
+        PasswordScreeningResult? matchResult = null;
         int read;
+
         while ((read = await reader.ReadAsync(chunk.AsMemory(), cancellationToken).ConfigureAwait(false)) > 0)
         {
             // Oversized bodies are invalid responses, not parsed/truncated.
-            if (length + read > MaxResponseChars)
+            if (read > MaxResponseChars - totalChars)
             {
-                return PasswordScreeningResult.NotVerified(PasswordScreeningFailureReasons.InvalidResponse);
+                return InvalidResponseResult;
             }
 
-            if (length + read > body.Length)
+            totalChars += read;
+
+            // Keep reading after a match only to enforce the response size cap.
+            if (matchResult is not null)
             {
-                int newCapacity = Math.Min(
-                    MaxResponseChars,
-                    Math.Max(body.Length * 2, length + read));
-                Array.Resize(ref body, newCapacity);
+                continue;
             }
 
-            chunk.AsSpan(0, read).CopyTo(body.AsSpan(length));
-            length += read;
+            foreach (char character in chunk.AsSpan(0, read))
+            {
+                if (character is not ('\r' or '\n'))
+                {
+                    if (lineLength <= MaxLineLength)
+                    {
+                        lineBuffer[lineLength++] = character;
+                    }
+
+                    continue;
+                }
+
+                if (lineLength > 0 && lineLength <= MaxLineLength)
+                {
+                    PasswordScreeningResult lineResult = MatchBody(lineBuffer.AsSpan(0, lineLength), suffix);
+                    if (lineResult.IsBreached)
+                    {
+                        matchResult = lineResult;
+                        break;
+                    }
+
+                    if (lineResult.Status == PasswordScreeningStatus.NotBreached)
+                    {
+                        foundValidEntry = true;
+                    }
+                }
+
+                lineLength = 0;
+            }
         }
 
-        return MatchBody(body.AsSpan(0, length), suffix);
+        if (matchResult is null && lineLength > 0 && lineLength <= MaxLineLength)
+        {
+            PasswordScreeningResult lineResult = MatchBody(lineBuffer.AsSpan(0, lineLength), suffix);
+            if (lineResult.IsBreached)
+            {
+                matchResult = lineResult;
+            }
+            else if (lineResult.Status == PasswordScreeningStatus.NotBreached)
+            {
+                foundValidEntry = true;
+            }
+        }
+
+        if (matchResult is not null)
+        {
+            return matchResult;
+        }
+
+        return foundValidEntry ? PasswordScreeningResult.NotBreached : InvalidResponseResult;
     }
 
     private static PasswordScreeningResult MatchBody(ReadOnlySpan<char> body, string suffix)
@@ -102,6 +153,6 @@ internal sealed class HibpRangeSuffixMatcher
 
         return foundValidEntry
             ? PasswordScreeningResult.NotBreached
-            : PasswordScreeningResult.NotVerified(PasswordScreeningFailureReasons.InvalidResponse);
+            : InvalidResponseResult;
     }
 }

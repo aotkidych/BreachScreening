@@ -100,6 +100,35 @@ public sealed class HibpPasswordScreeningServiceCollectionExtensionsTests
     }
 
     [Fact]
+    public async Task AddHibpPasswordScreening_DefersHibpConstructionUntilScreened()
+    {
+        var handler = new StubHttpMessageHandler(
+            _ => new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent($"{Sha1Suffix}:1", Encoding.UTF8)
+            });
+        int configureCalls = 0;
+        var services = new ServiceCollection();
+        services.AddHibpPasswordScreening(options =>
+        {
+            configureCalls++;
+            options.BaseAddress = new Uri("https://api.pwnedpasswords.com/");
+            options.UserAgent = "MyApp/1.0";
+        }).ConfigurePrimaryHttpMessageHandler(() => handler);
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        IPasswordScreeningService service = provider.GetRequiredService<IPasswordScreeningService>();
+
+        Assert.Equal(0, configureCalls);
+
+        PasswordScreeningResult result = await service.ScreenAsync(
+            new PasswordScreeningContext(Password));
+
+        Assert.Equal(PasswordScreeningStatus.Breached, result.Status);
+        Assert.True(configureCalls > 0);
+    }
+
+    [Fact]
     public async Task AddHibpPasswordScreening_SnapshotsOptionsForServiceInstances()
     {
         var handler = new StubHttpMessageHandler(
@@ -260,7 +289,8 @@ public sealed class HibpPasswordScreeningServiceCollectionExtensionsTests
         });
 
         using ServiceProvider provider = services.BuildServiceProvider();
-        _ = provider.GetRequiredService<IPasswordScreeningService>();
+        _ = provider.GetRequiredService<IHttpClientFactory>()
+            .CreateClient(HibpPasswordScreeningServiceCollectionExtensions.HttpClientName);
 
         var handler = Assert.IsType<SocketsHttpHandler>(filter.PrimaryHandler);
         Assert.Equal(
@@ -280,7 +310,8 @@ public sealed class HibpPasswordScreeningServiceCollectionExtensionsTests
         });
 
         using ServiceProvider provider = services.BuildServiceProvider();
-        _ = provider.GetRequiredService<IPasswordScreeningService>();
+        _ = provider.GetRequiredService<IHttpClientFactory>()
+            .CreateClient(HibpPasswordScreeningServiceCollectionExtensions.HttpClientName);
 
         var handler = Assert.IsType<SocketsHttpHandler>(filter.PrimaryHandler);
         Assert.False(handler.AllowAutoRedirect);

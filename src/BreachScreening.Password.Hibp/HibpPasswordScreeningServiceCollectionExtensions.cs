@@ -62,13 +62,16 @@ public static class HibpPasswordScreeningServiceCollectionExtensions
         services.TryAddEnumerable(
             ServiceDescriptor.Singleton<IHttpMessageHandlerBuilderFilter, HibpRateLimitingHandlerOrderingFilter>());
 
-        services.AddTransient<IPasswordScreeningProvider>(static provider =>
+        services.AddTransient<HibpPasswordScreeningService>(static provider =>
             new HibpPasswordScreeningService(
                 provider.GetRequiredService<IHttpClientFactory>().CreateClient(HttpClientName),
                 provider.GetRequiredService<IOptionsFactory<HibpPasswordScreeningOptions>>()
                     .Create(Options.DefaultName),
                 provider.GetRequiredService<HibpPasswordScreeningMetrics>(),
-                provider.GetService<ILogger<HibpPasswordScreeningService>>()));
+                provider.GetService<ILogger<HibpPasswordScreeningService>>(),
+                validateOptions: false));
+        services.AddTransient<IPasswordScreeningProvider>(static provider =>
+            new LazyHibpPasswordScreeningProvider(provider));
 
         services.AddPasswordScreening();
 

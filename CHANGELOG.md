@@ -10,12 +10,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - HIBP range cache now performs a fresh-only FusionCache lookup first, so fresh cache hits require a single cache read; stale entries are fetched only when the fresh lookup misses.
-- HIBP range response matching now reads into a single `char[]` buffer and parses it directly, avoiding `StringBuilder` growth copies and the full-body `ToString()` copy on cached and live responses.
-- HIBP range cache now validates and serves gzip-compressed cached bodies via streaming decompression instead of allocating a full decompressed `byte[]` on every cached hit; invalid or oversized compressed entries are still rejected as cache misses.
+- HIBP range response matching now streams lines incrementally through a bounded line buffer instead of buffering the full response body, avoiding `StringBuilder` growth copies, the full-body `ToString()` copy, and intermediate `Array.Resize` allocations on cached and live responses.
+- HIBP range cache now validates and serves fresh gzip-compressed cached bodies from a single pooled decompression pass instead of decompressing twice or allocating a full decompressed `byte[]` per hit; invalid or oversized compressed entries are still rejected as cache misses.
 - MVC sample now binds `Hibp:RateLimiting` configuration once at startup instead of rerunning configuration binding inside the per-resolution options callback.
 - HIBP provider and range cache metrics now check `Instrument.Enabled` before constructing `TagList` or recording, avoiding tag allocations when no listener is subscribed.
 - SHA-1 and NTLM password hashing now use bounded stack-allocated buffers instead of per-call heap `byte[]` allocations while preserving buffer zeroing and max-length validation.
 - Blacklist screening now reuses cached completed tasks for `Breached` and `NoDecision` outcomes, avoiding a per-call `Task.FromResult` allocation.
+- HIBP range cache response-body buffering now reads directly into a single `byte[]` when `Content-Length` is known and uses a pooled `RecyclableMemoryStream` when unknown, reducing `MemoryStream` growth and copy allocations on cache misses.
+- HIBP screening debug completion logging now checks `ILogger.IsEnabled(LogLevel.Debug)` before formatting its arguments, avoiding per-request logging argument allocations when debug logging is disabled.
+- Added allocation guardrail tests for compressed and uncompressed fresh cache hits, cache misses, and maximum-size range response parsing, and tightened the matcher allocation bound from 16 MiB to 64 KiB.
+- HIBP provider construction is now deferred until the HIBP provider is actually invoked, avoiding HIBP options/HttpClient/provider setup on blacklist-short-circuited requests; DI-created HIBP services also skip redundant constructor options validation.
 
 ## [1.0.0-preview.5] - 2026-12-26
 
