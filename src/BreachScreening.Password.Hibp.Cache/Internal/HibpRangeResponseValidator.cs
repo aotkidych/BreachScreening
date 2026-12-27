@@ -1,3 +1,5 @@
+using BreachScreening.Password.Hibp.Internal;
+
 namespace BreachScreening.Password.Hibp.Cache.Internal;
 
 /// <summary>
@@ -18,18 +20,7 @@ internal static class HibpRangeResponseValidator
 
         while (!body.IsEmpty)
         {
-            int end = body.IndexOfAny((byte)'\r', (byte)'\n');
-            ReadOnlySpan<byte> line;
-            if (end < 0)
-            {
-                line = body;
-                body = default;
-            }
-            else
-            {
-                line = body[..end];
-                body = body[(end + 1)..];
-            }
+            ReadOnlySpan<byte> line = LineBreak.TakeNextLine(ref body);
 
             if (IsPlausibleRangeLine(line, expectedSuffixLength))
             {
@@ -73,7 +64,7 @@ internal static class HibpRangeResponseValidator
 
             foreach (byte value in chunk[..read])
             {
-                if (value is (byte)'\r' or (byte)'\n')
+                if (LineBreak.IsLineBreak(value))
                 {
                     if (lineLength > 0
                         && lineLength <= MaxLineLength
@@ -89,7 +80,7 @@ internal static class HibpRangeResponseValidator
                     continue;
                 }
 
-                if (lineLength <= MaxLineLength)
+                if (CanAppendToLineBuffer(lineLength))
                 {
                     lineBuffer[lineLength++] = value;
                 }
@@ -110,7 +101,7 @@ internal static class HibpRangeResponseValidator
         ReadOnlySpan<byte> line,
         int expectedSuffixLength)
     {
-        if (line.IsEmpty || line.Length > MaxLineLength)
+        if (!HasValidLineLength(line))
         {
             return false;
         }
@@ -132,6 +123,12 @@ internal static class HibpRangeResponseValidator
 
         return TryParseCount(line[(separator + 1)..]);
     }
+
+    private static bool CanAppendToLineBuffer(int lineLength) =>
+        lineLength <= MaxLineLength;
+
+    private static bool HasValidLineLength(ReadOnlySpan<byte> line) =>
+        !line.IsEmpty && line.Length <= MaxLineLength;
 
     private static bool IsAsciiHexDigit(byte value) =>
         value is >= (byte)'0' and <= (byte)'9'

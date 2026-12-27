@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Refactored HIBP range response parsing to use shared `LineBreak` helpers and an extracted internal `SuffixMatchState`, replacing scattered `ref` parameters with encapsulated per-request state; added unit tests for line-break helpers and parser state.
 - HIBP range cache streaming validation now uses stack-allocated read/line buffers.
 - Refactored HIBP range cache internals by extracting cached-entry validation, response-body reading, and pooled stream ownership transfer into `HibpRangeCacheEntryValidator`, `HibpRangeResponseBodyReader`, and `RecyclableStreamLease`; removed the dead streaming-validation branch and redundant Content-Length overflow flag.
 - Added unit tests for known `Content-Length` early EOF/extra-byte handling and `DecompressToStream` gzip length validation.
