@@ -8,8 +8,7 @@ internal sealed class HibpPasswordScreeningOptionsValidator
     internal static readonly TimeSpan MaxTimerDelay =
         TimeSpan.FromMilliseconds(uint.MaxValue - 1);
 
-    // HIBP k-anonymity uses the first five hash characters. Longer prefixes expose a larger
-    // portion of the hash (for example, 31 NTLM characters leaves only 4 bits unknown),
+    // Prefixes > 5 erode k-anonymity (e.g. a 31-char NTLM prefix leaves only 4 bits unknown),
     // enabling offline password recovery from the request URL.
     internal const int MaxPrefixLength = 5;
 

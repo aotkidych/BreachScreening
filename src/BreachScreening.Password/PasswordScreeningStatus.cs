@@ -19,9 +19,8 @@ public enum PasswordScreeningStatus
     Breached = 2,
 
     /// <summary>
-    /// The provider made no decision for this password (for example, a deny-list provider
-    /// found no match). Composite screening continues to later providers. This status is not
-    /// a failure and must not be returned by the final <see cref="IPasswordScreeningService"/>.
+    /// The provider made no decision (e.g. a deny-list miss). Composite screening continues to
+    /// later providers; this is not a failure and must not be returned by <see cref="IPasswordScreeningService"/>.
     /// </summary>
     NoDecision = 3
 }

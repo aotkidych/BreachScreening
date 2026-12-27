@@ -22,7 +22,7 @@ public sealed class AccountController(
         }
 
         var user = new ApplicationUser { UserName = model.Email, Email = model.Email };
-        // Runs all registered IPasswordValidator<ApplicationUser> instances, including the screening validator.
+        // Runs all registered IPasswordValidator<ApplicationUser> instances.
         IdentityResult result = await userManager.CreateAsync(user, model.Password);
         if (!result.Succeeded)
         {
@@ -119,7 +119,7 @@ public sealed class AccountController(
             return View(model);
         }
 
-        // Runs all registered IPasswordValidator<ApplicationUser> instances, including the screening validator.
+        // Runs all registered IPasswordValidator<ApplicationUser> instances.
         IdentityResult result = await userManager.ChangePasswordAsync(
             user,
             model.CurrentPassword,
@@ -173,7 +173,7 @@ public sealed class AccountController(
             return View(model);
         }
 
-        // Runs all registered IPasswordValidator<ApplicationUser> instances, including the screening validator.
+        // Runs all registered IPasswordValidator<ApplicationUser> instances.
         IdentityResult result = await userManager.AddPasswordAsync(user, model.NewPassword);
         if (!result.Succeeded)
         {
@@ -228,7 +228,7 @@ public sealed class AccountController(
             return View(model);
         }
 
-        // Runs all registered IPasswordValidator<ApplicationUser> instances, including the screening validator.
+        // Runs all registered IPasswordValidator<ApplicationUser> instances.
         IdentityResult result = await userManager.ResetPasswordAsync(user, model.Token, model.Password);
         if (!result.Succeeded)
         {

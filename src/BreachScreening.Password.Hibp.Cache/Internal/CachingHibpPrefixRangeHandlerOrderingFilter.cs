@@ -21,8 +21,7 @@ internal sealed class CachingHibpPrefixRangeHandlerOrderingFilter : IHttpMessage
                 return;
             }
 
-            // The cache handler must run before rate limiting and host-added resilience
-            // handlers so fresh cache hits skip both and no outbound lease is consumed.
+            // Run before rate limiting and host resilience handlers so fresh hits skip both.
             for (int i = 0; i < builder.AdditionalHandlers.Count; i++)
             {
                 if (builder.AdditionalHandlers[i] is CachingHibpPrefixRangeHandler handler)

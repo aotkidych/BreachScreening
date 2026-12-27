@@ -1,35 +1,23 @@
 namespace BreachScreening.Password.Internal;
 
 /// <summary>
-/// Composes multiple <see cref="IPasswordScreeningProvider"/> instances into a single
-/// <see cref="IPasswordScreeningService"/>.
+/// Composes providers into one <see cref="IPasswordScreeningService"/>.
 /// </summary>
 /// <remarks>
-/// Providers are invoked by ascending <see cref="IPasswordScreeningProvider.Order"/> as a
-/// priority chain, with registration order breaking ties. The first provider returning
-/// <see cref="PasswordScreeningStatus.Breached"/> or
-/// <see cref="PasswordScreeningStatus.NotBreached"/> result is returned immediately.
-/// <see cref="PasswordScreeningStatus.NoDecision"/> continues to the next provider without
-/// recording a failure. Later providers are consulted only when earlier providers return
-/// <see cref="PasswordScreeningStatus.NotVerified"/> or
-/// <see cref="PasswordScreeningStatus.NoDecision"/>. If every provider returns
-/// <see cref="PasswordScreeningStatus.NotVerified"/> or
-/// <see cref="PasswordScreeningStatus.NoDecision"/>, the first
-/// <see cref="PasswordScreeningStatus.NotVerified"/> result is returned, or
-/// <see cref="PasswordScreeningStatus.NotBreached"/> when no provider reported a failure.
+/// Runs providers by ascending <see cref="IPasswordScreeningProvider.Order"/> (registration order breaks ties).
+/// Returns the first Breached/NotBreached; continues on NotVerified/NoDecision; returns the first
+/// NotVerified if all abstain or fail, or NotBreached if none failed.
 /// </remarks>
 internal sealed class CompositePasswordScreeningService : IPasswordScreeningService
 {
     private readonly IPasswordScreeningProvider[] _providers;
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="CompositePasswordScreeningService"/> class.
+    /// Creates the composite service.
     /// </summary>
-    /// <param name="providers">The screening providers to invoke in order.</param>
-    /// <exception cref="ArgumentNullException">Thrown when <paramref name="providers"/> is null.</exception>
-    /// <exception cref="ArgumentException">
-    /// Thrown when <paramref name="providers"/> is empty or contains a null provider.
-    /// </exception>
+    /// <param name="providers">Providers to invoke in order.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="providers"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="providers"/> is empty or contains null.</exception>
     public CompositePasswordScreeningService(IEnumerable<IPasswordScreeningProvider> providers)
     {
         ArgumentNullException.ThrowIfNull(providers);

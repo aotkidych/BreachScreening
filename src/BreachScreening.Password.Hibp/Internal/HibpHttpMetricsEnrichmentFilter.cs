@@ -12,8 +12,7 @@ internal sealed class HibpHttpMetricsEnrichmentFilter : IHttpMessageHandlerBuild
         {
             next(builder);
 
-            // Append last so the handler is innermost and runs for every retry attempt
-            // made by resilience handlers added after AddHibpPasswordScreening.
+            // Append last (innermost) so it runs for every retry attempt from resilience handlers.
             if (string.Equals(
                 builder.Name,
                 HibpPasswordScreeningServiceCollectionExtensions.HttpClientName,

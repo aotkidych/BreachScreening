@@ -1,17 +1,14 @@
 namespace BreachScreening.Password.Hibp.Cache;
 
 /// <summary>
-/// Cached HIBP password range response with conditional metadata (ETag / Last-Modified)
-/// used for conditional requests. Entries read back from L1/L2 are validated before use;
-/// malformed entries are treated as cache misses. Shared/distributed caches must be trusted
-/// infrastructure because written entries are trusted as HIBP range responses.
+/// Cached HIBP range response with optional conditional validators (<c>ETag</c> / <c>Last-Modified</c>).
+/// Entries read from L1/L2 are validated before use; invalid entries count as misses.
+/// Shared caches must be trusted infrastructure because stored entries are trusted as-is.
 /// </summary>
 public sealed class HibpRangeCacheEntry
 {
     /// <summary>
-    /// Stored HIBP prefix-range payload. Compressible responses are stored as standard gzip bytes
-    /// (detected by the gzip signature); tiny, incompressible, and legacy entries remain raw response
-    /// bytes. Treat this value as opaque.
+    /// Opaque range payload: standard gzip bytes when compressed, otherwise raw response bytes.
     /// </summary>
     public required byte[] Body { get; init; }
 

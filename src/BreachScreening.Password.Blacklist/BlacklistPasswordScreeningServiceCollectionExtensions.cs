@@ -12,8 +12,8 @@ public static class BlacklistPasswordScreeningServiceCollectionExtensions
 {
     /// <summary>
     /// Registers the local common-password blacklist provider using the embedded hashed list
-    /// and ensures the composite <see cref="IPasswordScreeningService"/> is available.
-    /// The provider has the lowest order value, so blocked passwords avoid later providers.
+    /// and ensures <see cref="IPasswordScreeningService"/> is available. The provider runs first
+    /// because it has the lowest order.
     /// </summary>
     /// <param name="services">The service collection to configure.</param>
     /// <returns>The service collection for chaining.</returns>
@@ -26,8 +26,7 @@ public static class BlacklistPasswordScreeningServiceCollectionExtensions
     }
 
     /// <summary>
-    /// Registers the local common-password blacklist provider configured through
-    /// <see cref="BlacklistPasswordScreeningOptions"/> and ensures the composite
+    /// Registers the local common-password blacklist provider with options and ensures
     /// <see cref="IPasswordScreeningService"/> is available. Options are validated at startup
     /// and when the provider is resolved.
     /// </summary>

@@ -14,9 +14,8 @@ public sealed class HibpPasswordScreeningOptions
     /// Allows an <c>http://</c> <see cref="BaseAddress"/>. Defaults to <see langword="false"/>.
     /// </summary>
     /// <remarks>
-    /// Plain HTTP exposes screening results to tampering: an attacker on the network path can
-    /// return a forged "not breached" response. Enable this only for local testing or a
-    /// trusted network proxy that terminates TLS.
+    /// Plain HTTP lets a network attacker forge "not breached" responses. Enable only for local tests
+    /// or a trusted TLS-terminating proxy.
     /// </remarks>
     public bool AllowInsecureHttp { get; set; }
 
@@ -32,9 +31,8 @@ public sealed class HibpPasswordScreeningOptions
     public HibpHashAlgorithm HashAlgorithm { get; set; } = HibpHashAlgorithm.Sha1;
 
     /// <summary>
-    /// Number of leading hash characters sent to HIBP to select the range.
-    /// Must be between 1 and 5; defaults to 5. Larger values are rejected because they erode
-    /// k-anonymity by exposing more of the password hash.
+    /// Leading hash characters sent to HIBP. Must be 1–5; defaults to 5.
+    /// Larger values erode k-anonymity by exposing more of the hash.
     /// </summary>
     public int PrefixLength { get; set; } = 5;
 
@@ -54,18 +52,10 @@ public sealed class HibpPasswordScreeningOptions
     public HibpRateLimitingOptions RateLimiting { get; set; } = new();
 
     /// <summary>
-    /// Optional mapper for exceptions thrown by host HTTP handlers or resilience libraries.
-    /// Return a <see cref="PasswordScreeningFailureReasons"/> value to report
-    /// <see cref="PasswordScreeningStatus.NotVerified"/> with that reason, or
-    /// <see langword="null"/> to let the exception propagate.
+    /// Optional mapper for host HTTP/resilience exceptions. Return a <see cref="PasswordScreeningFailureReasons"/>
+    /// value to report NotVerified with that reason, or <see langword="null"/> to rethrow. Prefer bounded
+    /// built-in constants, not exception messages; the metric maps unrecognized reasons to <c>other</c>.
     /// </summary>
-    /// <remarks>
-    /// Return only a small, bounded set of reasons (prefer the
-    /// <see cref="PasswordScreeningFailureReasons"/> constants); do not return exception messages
-    /// or other dynamic text. <see cref="PasswordScreeningResult.FailureReason"/> preserves the
-    /// returned string, but the <c>hibp_password_screening.not_verified</c> metric records
-    /// recognized built-in reasons and maps any other value to <c>other</c> to bound cardinality.
-    /// </remarks>
     public Func<Exception, string?>? ExceptionFailureReasonMapper { get; set; }
 
     private static string CreateDefaultUserAgent()

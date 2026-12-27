@@ -32,8 +32,8 @@ public sealed class PasswordScreeningResult
         new(PasswordScreeningStatus.NotBreached, 0, failureReason: null);
 
     /// <summary>
-    /// Result returned by a provider that has no decision for the password (for example,
-    /// a deny-list provider found no match). Composite screening continues to later providers.
+    /// Result from a provider that has no decision (e.g. a deny-list miss).
+    /// Composite screening continues to later providers.
     /// </summary>
     public static PasswordScreeningResult NoDecision { get; } =
         new(PasswordScreeningStatus.NoDecision, 0, failureReason: null);

@@ -12,11 +12,11 @@ namespace BreachScreening.Password.Hibp.Cache.Internal;
 /// </summary>
 internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
 {
-    // 1 MiB: ~10x headroom over padded HIBP responses (~69-105 KB).
-    // Keep in sync with HibpRangeSuffixMatcher.MaxResponseChars; enforced by ResponseSizeLimitContractTests.
+    // 1 MiB (~10x padded HIBP responses). Keep in sync with HibpRangeSuffixMatcher.MaxResponseChars
+    // (enforced by ResponseSizeLimitContractTests).
     internal const int MaxResponseBodyBytes = 1024 * 1024;
 
-    // Bounds metadata read from untrusted L2 entries before it is forwarded as a conditional header.
+    // Cap untrusted L2 ETag metadata before forwarding it as a conditional header.
     private const int MaxETagLength = 1024;
 
     private readonly IFusionCache _cache;
@@ -53,8 +53,7 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
             return await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
         }
 
-        // Key by canonical request URI (which carries only the HIBP range prefix, never the
-        // password or full hash) plus the Add-Padding value so padded/unpadded responses stay separate.
+        // Key by request URI (prefix only, never password/full hash) plus Add-Padding value.
         string cacheKey = $"{_keyPrefix}{request.RequestUri.AbsoluteUri}|{GetAddPaddingValue(request)}";
 
         HibpRangeCacheEntry? cached = await _cache
@@ -68,8 +67,7 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
         byte[] cachedBody = [];
         if (cached is not null)
         {
-            // Serve any fresh entry directly, including entries with conditional metadata.
-            // Revalidation (conditional GET) only happens once the entry has outlived Duration.
+            // Serve fresh entries directly; revalidate only after Duration expires.
             HibpRangeCacheEntry? fresh = await _cache
                 .GetOrDefaultAsync<HibpRangeCacheEntry?>(
                     cacheKey,
@@ -85,8 +83,8 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
                 return CreateCachedOkResponse(freshBody);
             }
 
-            // Shared (L2) caches are outside our trust boundary: discard invalid entries as
-            // misses rather than trusting their body or using them for stale fallback.
+            // Shared cache entries are untrusted: discard invalid ones instead of serving them
+            // or using them for stale fallback.
             if (!TryGetValidatedCachedBody(cached, request.RequestUri, out cachedBody))
             {
                 cached = null;
@@ -118,26 +116,21 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
             && !cancellationToken.IsCancellationRequested
             && ex is HttpRequestException or IOException)
         {
-            // HIBP is unreachable but a cached range exists for this key: serve it
-            // instead of failing the screening. The entry is left untouched, so the
-            // next request still tries to fetch or revalidate.
+            // HIBP unreachable with a cached body: serve stale and leave the entry untouched
+            // so the next request still fetches or revalidates.
             return ServeStaleResponse(cachedBody, ex);
         }
 
         if (response.StatusCode == HttpStatusCode.NotModified)
         {
-            // A 304 is only expected when we sent conditional headers from a cached entry.
-            // Without a cached body or conditional metadata we cannot synthesize a 200 response, so
-            // pass it through for the caller to handle as an unsuccessful response.
+            // A 304 is only usable when we sent conditional headers from a cached entry.
             if (cached is null || !hasConditionalMetadata)
             {
                 _metrics?.Record(HibpRangeCacheOutcome.Bypass);
                 return response;
             }
 
-            // A 304 confirms the cached body is still valid; re-save it so the freshness
-            // and fail-safe retention windows restart from this revalidation, but only if no
-            // concurrent request already refreshed or evicted the entry in the meantime.
+            // Restart freshness/fail-safe windows unless a concurrent request refreshed or evicted the entry.
             response.Dispose();
 
             HibpRangeCacheEntry? current = await _cache
@@ -222,13 +215,11 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
                 && !cancellationToken.IsCancellationRequested
                 && ex is HttpRequestException or IOException)
             {
-                // The transport failed after response headers were received (for example a
-                // connection reset while reading the body): serve the retained cached body.
+                // Transport failed after headers (e.g. body-read reset): serve the retained cached body.
                 return ServeStaleResponse(cachedBody, ex);
             }
 
-            // Cache only valid range bodies; an empty/malformed body would otherwise be
-            // re-served as invalid_response on later hits for the whole Duration.
+            // Cache only valid range bodies; empty/malformed bodies must not replay as cached responses.
             if (!TryGetExpectedHashSuffixLength(request.RequestUri, out int expectedSuffixLength)
                 || !HibpRangeResponseValidator.IsCacheableBody(body, expectedSuffixLength))
             {
@@ -289,8 +280,7 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
         };
 
     /// <summary>
-    /// Validates a cached entry read from L1/L2 (which may have been written by an untrusted or
-    /// corrupted shared cache) and returns its decompressed, plausible range body.
+    /// Validates an L1/L2 entry and returns its decompressed, plausible body.
     /// </summary>
     private bool TryGetValidatedCachedBody(
         HibpRangeCacheEntry entry,
@@ -354,8 +344,7 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
     }
 
     /// <summary>
-    /// Derives the expected HIBP hash-suffix length from the range request URI (path prefix and
-    /// <c>mode=ntlm</c> query), matching <c>HibpRangeUriBuilder</c> and the range parser.
+    /// Derives the expected suffix length from the range URI (path prefix and <c>mode=ntlm</c>).
     /// </summary>
     private static bool TryGetExpectedHashSuffixLength(Uri requestUri, out int suffixLength)
     {

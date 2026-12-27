@@ -209,8 +209,7 @@ internal static class Program
 
                     if (index == 1)
                     {
-                        // Stop listening after revalidation so later calls exercise stale fallback
-                        // on a transport failure (connection refused).
+                        // Stop listening after revalidation so later calls exercise stale fallback on connection refused.
                         _listener.Stop();
                     }
                 }

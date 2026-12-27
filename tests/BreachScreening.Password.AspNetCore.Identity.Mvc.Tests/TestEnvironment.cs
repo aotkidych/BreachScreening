@@ -7,9 +7,7 @@ internal static class TestEnvironment
     [ModuleInitializer]
     internal static void Initialize()
     {
-        // The sample enables OTLP export to localhost:4317 from appsettings.json.
-        // Override it to whitespace so Program.cs skips OpenTelemetry and host
-        // shutdown does not wait on an unavailable collector.
+        // sample appsettings.json exports OTLP to localhost:4317; clear it so tests don't wait on a collector.
         Environment.SetEnvironmentVariable("Otel__CollectorEndpoint", " ");
     }
 }

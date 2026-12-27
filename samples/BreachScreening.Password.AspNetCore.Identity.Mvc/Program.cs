@@ -40,11 +40,9 @@ if (!string.IsNullOrWhiteSpace(otlpEndpoint))
             .AddMeter(
                 HibpPasswordScreeningDiagnostics.MeterName,
                 HibpRangeCacheDiagnostics.MeterName,
-                // Built-in HttpClient metrics: HIBP http.client.request.duration
-                // measurements carry http.client.name = BreachScreening.Password.Hibp.
+                // Built-in HttpClient metrics; HIBP requests carry http.client.name.
                 "System.Net.Http",
-                // FusionCache meters: high-level operations/hit/miss, plus the
-                // memory-level hit/miss/evict counters used by the HIBP range cache.
+                // FusionCache operation and memory-level meters.
                 FusionCacheDiagnostics.MeterName,
                 FusionCacheDiagnostics.MeterNameMemoryLevel)
             .AddOtlpExporter(options =>
@@ -57,8 +55,7 @@ if (!string.IsNullOrWhiteSpace(otlpEndpoint))
 string dataDirectory = Path.Combine(builder.Environment.ContentRootPath, "App_Data");
 Directory.CreateDirectory(dataDirectory);
 
-// Default to a local SQLite file. Tests override ConnectionStrings:DefaultConnection
-// with an isolated temporary database file.
+// Default to a local SQLite file; tests override the connection string.
 string connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
     ?? $"Data Source={Path.Combine(dataDirectory, "sample.db")}";
 builder.Services.AddDbContext<AppDbContext>(options => options.UseSqlite(connectionString));
@@ -75,8 +72,7 @@ builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options =>
     .AddEntityFrameworkStores<AppDbContext>()
     .AddDefaultTokenProviders();
 
-// Local common-password pre-check; register before HIBP so common passwords
-// avoid outbound HIBP requests.
+// Common-password pre-check; runs before HIBP regardless of registration order.
 builder.Services.AddBlacklistPasswordScreening();
 
 // HIBP password screening with host-configured HTTP resilience.
@@ -85,9 +81,8 @@ builder.Services
     {
         options.BaseAddress = new Uri("https://api.pwnedpasswords.com/");
         options.UserAgent = "BreachScreening.Samples.Mvc/1.0";
-        // Leave room for the resilience pipeline to enforce its shorter total timeout.
+        // Must exceed the resilience total timeout below.
         options.Timeout = TimeSpan.FromSeconds(10);
-        // Outbound token-bucket throttling for HIBP requests; defaults to enabled.
         builder.Configuration.GetSection("Hibp:RateLimiting").Bind(options.RateLimiting);
         options.ExceptionFailureReasonMapper = static exception => exception switch
         {
@@ -104,9 +99,7 @@ builder.Services
         options.Retry.MaxRetryAttempts = 2;
     });
 
-// Optional FusionCache range caching from BreachScreening.Password.Hibp.Cache.
-// Keep it next to the HIBP registration; fresh cache hits are ordered to skip
-// rate limiting and the resilience pipeline.
+// Optional FusionCache range caching; cache hits are ordered to skip rate limiting and resilience.
 builder.Services
     .AddHibpRangeCache(options =>
     {

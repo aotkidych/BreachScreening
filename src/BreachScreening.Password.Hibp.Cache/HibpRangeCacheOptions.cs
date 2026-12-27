@@ -38,38 +38,30 @@ public sealed class HibpRangeCacheOptions
     public string KeyPrefix { get; set; } = DefaultKeyPrefix;
 
     /// <summary>
-    /// Target maximum number of cached range entries retained after compaction. Defaults to 1024.
-    /// The internal memory cache adds ~5% headroom to offset its default 5% compaction watermark.
+    /// Target retained entries after compaction. Defaults to 1024; internal cache adds ~5% headroom.
     /// </summary>
     public int MaxEntries { get; set; } = 1024;
 
     /// <summary>
-    /// How long cached entries are considered fresh. Defaults to 72 hours.
-    /// While fresh, entries are served directly without an outbound HTTP request.
+    /// Freshness window; fresh entries are served without an outbound request. Defaults to 72 hours.
     /// </summary>
     public TimeSpan Duration { get; set; } = TimeSpan.FromHours(72);
 
     /// <summary>
-    /// Maximum total cache lifetime of an entry from its last write or successful revalidation
-    /// when fail-safe is enabled. <see cref="Duration"/> marks when the entry becomes stale;
-    /// stale fallback can still serve the entry until this total lifetime elapses.
-    /// Defaults to 7 days. Must be greater than or equal to <see cref="Duration"/>; setting it
-    /// equal to <see cref="Duration"/> leaves no stale-fallback window. With the defaults
-    /// (72-hour freshness and 7-day total lifetime), stale fallback is available for roughly
-    /// 4 days after an entry becomes stale.
+    /// Total entry lifetime from the last write or successful revalidation, including stale fallback.
+    /// Defaults to 7 days. Must be at least <see cref="Duration"/>; equal values disable stale fallback.
     /// </summary>
     public TimeSpan FailSafeMaxDuration { get; set; } = TimeSpan.FromDays(7);
 
     /// <summary>
-    /// Whether new cached range responses may be gzip-compressed when smaller.
-    /// Defaults to <see langword="true"/>. Existing compressed entries are always decoded.
+    /// Whether new cached bodies may be gzip-compressed when smaller. Defaults to <see langword="true"/>;
+    /// existing compressed entries are always decoded.
     /// </summary>
     public bool CompressionEnabled { get; set; } = true;
 
     /// <summary>
-    /// GZip compression level used for new cached range responses. Defaults to
-    /// <see cref="CompressionLevel.Optimal"/>. <see cref="CompressionLevel.NoCompression"/>
-    /// disables compression for new writes.
+    /// GZip level for new cached bodies. Defaults to <see cref="CompressionLevel.Optimal"/>;
+    /// <see cref="CompressionLevel.NoCompression"/> stores new bodies raw.
     /// </summary>
     public CompressionLevel CompressionLevel { get; set; } = CompressionLevel.Optimal;
 }

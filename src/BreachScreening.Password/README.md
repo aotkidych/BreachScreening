@@ -12,20 +12,12 @@ dotnet add package BreachScreening.Password
 
 - `IPasswordScreeningService` and `IPasswordScreeningProvider`
 - `PasswordScreeningContext` and `PasswordScreeningResult` (`Breached`, `NotBreached`, `NotVerified`, `NoDecision`)
-- Built-in provider composition registered as `IPasswordScreeningService` by the idempotent `AddPasswordScreening()` helper
-- Standard failure reasons such as `timeout`, `unavailable`, `rate_limited`, and `invalid_response`
+- Composite `IPasswordScreeningService` registered by the idempotent `AddPasswordScreening()` helper
+- Standard failure reasons: `timeout`, `unavailable`, `rate_limited`, `invalid_response`
 
-This package does not call an external breach source. Add a provider package such as `BreachScreening.Password.Hibp`, or implement `IPasswordScreeningProvider` for your own source.
-
-## BreachScreening package family
-
-- [`BreachScreening.Password.Hibp`](https://www.nuget.org/packages/BreachScreening.Password.Hibp/) — Have I Been Pwned Pwned Passwords provider using k-anonymity.
-- [`BreachScreening.Password.Hibp.Cache`](https://www.nuget.org/packages/BreachScreening.Password.Hibp.Cache/) — optional FusionCache response caching for the HIBP provider.
-- [`BreachScreening.Password.AspNetCore.Identity`](https://www.nuget.org/packages/BreachScreening.Password.AspNetCore.Identity/) — `IPasswordValidator<TUser>` integration.
+This package does not call an external breach source. Add a provider such as `BreachScreening.Password.Hibp`, or implement `IPasswordScreeningProvider`.
 
 ## Usage
-
-Register a provider and ensure the composite screening service is available:
 
 ```csharp
 using BreachScreening.Password;
@@ -33,8 +25,7 @@ using BreachScreening.Password;
 services.AddSingleton<IPasswordScreeningProvider>(new CustomPasswordScreeningProvider());
 services.AddPasswordScreening();
 
-var result = await screeningService.ScreenAsync(
-    new PasswordScreeningContext(password));
+var result = await screeningService.ScreenAsync(new PasswordScreeningContext(password));
 
 if (result.Status == PasswordScreeningStatus.Breached)
 {
@@ -42,14 +33,22 @@ if (result.Status == PasswordScreeningStatus.Breached)
 }
 ```
 
-Providers run in registration order as a priority chain:
+## Composition
+
+Providers run by ascending `Order` (default `0`), with registration order breaking ties:
 
 - The first `Breached` or `NotBreached` result is terminal.
-- Later providers are consulted when earlier providers return `NotVerified` or `NoDecision`.
-- `NoDecision` continues without being recorded as a failure.
-- If every provider returns `NoDecision` and/or `NotVerified`, the first `NotVerified` result is returned, or `NotBreached` when no provider reported a failure.
+- `NotVerified` and `NoDecision` continue to later providers.
+- `NoDecision` is not a failure; if all providers return `NoDecision`/`NotVerified`, the first `NotVerified` is returned, or `NotBreached` when none failed.
 
-Register callers directly as `IPasswordScreeningProvider`, not as `IPasswordScreeningService`. Never log or persist plaintext passwords; hash locally before checking a store.
+Register custom providers as `IPasswordScreeningProvider`, not `IPasswordScreeningService`. Never log or persist plaintext passwords; hash locally before lookup.
+
+## Package family
+
+- [`BreachScreening.Password.Hibp`](https://www.nuget.org/packages/BreachScreening.Password.Hibp/) — HIBP Pwned Passwords provider using k-anonymity
+- [`BreachScreening.Password.Hibp.Cache`](https://www.nuget.org/packages/BreachScreening.Password.Hibp.Cache/) — optional FusionCache response caching
+- [`BreachScreening.Password.Blacklist`](https://www.nuget.org/packages/BreachScreening.Password.Blacklist/) — embedded common-password pre-check
+- [`BreachScreening.Password.AspNetCore.Identity`](https://www.nuget.org/packages/BreachScreening.Password.AspNetCore.Identity/) — `IPasswordValidator<TUser>` integration
 
 ## More documentation
 

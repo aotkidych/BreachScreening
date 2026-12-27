@@ -69,7 +69,7 @@ internal static class HibpRangeCacheCompression
             throw new InvalidDataException("Cached HIBP range payload length does not match its gzip trailer.");
         }
 
-        // Force GZipStream to validate the CRC/trailer and detect extra decompressed data.
+        // Drain GZipStream so it validates CRC/trailer and detects trailing decompressed data.
         if (gzip.ReadByte() != -1)
         {
             throw new InvalidDataException("Cached HIBP range payload exceeded its declared length.");
@@ -85,7 +85,7 @@ internal static class HibpRangeCacheCompression
             return storedBody.Length;
         }
 
-        // ISIZE is the final little-endian uint32 of the gzip trailer.
+        // ISIZE is the final little-endian uint32 of the trailer.
         uint length = BinaryPrimitives.ReadUInt32LittleEndian(
             storedBody.AsSpan(
                 storedBody.Length - GZipFormat.OriginalSizeOffsetFromEnd,

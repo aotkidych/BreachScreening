@@ -43,19 +43,16 @@ public static class HibpPasswordScreeningServiceCollectionExtensions
 
         IHttpClientBuilder httpClientBuilder = services
             .AddHttpClient(HttpClientName)
-            // Microsoft.Extensions.Http's default loggers record the full request URI, which
-            // includes the HIBP hash prefix (k-anonymity metadata). Remove them so prefixes are
-            // never logged by default; hosts may add a redacting IHttpClientLogger explicitly.
+            // Default loggers record full request URIs (including the hash prefix). Remove them;
+            // hosts may add a redacting IHttpClientLogger explicitly.
             .RemoveAllLoggers()
-            // HibpPasswordScreeningOptions.Timeout is the single request timeout; avoid the
-            // HttpClient default 100-second timeout truncating configured/infinite values.
+            // HibpPasswordScreeningOptions.Timeout is the single timeout; avoid HttpClient's 100s default.
             .ConfigureHttpClient(static client => client.Timeout = Timeout.InfiniteTimeSpan)
             .AddHttpMessageHandler<HibpRateLimitingHandler>()
             .ConfigurePrimaryHttpMessageHandler(static () => new SocketsHttpHandler
             {
                 AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
-                // Do not follow redirects (which could downgrade HTTPS to HTTP or send the
-                // hash prefix to another host) or store cookies.
+                // Do not follow redirects (HTTPS downgrade / cross-host prefix leak) or store cookies.
                 AllowAutoRedirect = false,
                 UseCookies = false
             });

@@ -13,7 +13,7 @@ internal sealed class HibpHttpMetricsEnrichmentHandler : DelegatingHandler
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        // One callback per attempt: HttpMetricsEnrichmentContext consumes it when recording.
+        // Tag each attempt's duration measurement with the client name.
         HttpMetricsEnrichmentContext.AddCallback(
             request,
             static context => context.AddCustomTag(

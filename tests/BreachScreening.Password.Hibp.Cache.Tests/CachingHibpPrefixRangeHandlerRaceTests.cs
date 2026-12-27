@@ -9,7 +9,7 @@ namespace BreachScreening.Password.Hibp.Cache.Tests;
 
 public sealed class CachingHibpPrefixRangeHandlerRaceTests
 {
-    // Default SHA-1 range requests use a 5-character prefix, leaving a 35-character suffix.
+    // Default SHA-1 range requests have a 5-character prefix and 35-character suffix.
     private static readonly string AlphaBody = $"{new string('A', 35)}:1";
     private static readonly string BetaBody = $"{new string('B', 35)}:22";
 

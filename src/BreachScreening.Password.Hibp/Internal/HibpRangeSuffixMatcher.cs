@@ -8,24 +8,22 @@ internal sealed class HibpRangeSuffixMatcher
     // Longest valid line: suffix (up to 39 chars) + ':' + int count (up to 10 digits) = 50 chars.
     internal const int MaxLineLength = 128;
 
-    // 1 MiB: ~10x headroom over padded HIBP responses (~69-105 KB).
-    // Keep in sync with CachingHibpPrefixRangeHandler.MaxResponseBodyBytes; enforced by ResponseSizeLimitContractTests.
+    // 1 MiB (~10x padded HIBP responses). Keep in sync with
+    // CachingHibpPrefixRangeHandler.MaxResponseBodyBytes (ResponseSizeLimitContractTests).
     internal const int MaxResponseChars = 1024 * 1024;
 
     public async Task<PasswordScreeningResult> MatchAsync(Stream responseStream, string suffix, CancellationToken cancellationToken)
     {
-        // leaveOpen: true keeps ownership of responseStream with the caller, which disposes it.
+        // leaveOpen keeps stream ownership with the caller.
         using var reader = new StreamReader(responseStream, leaveOpen: true);
 
-        // Read the body with a hard cap, then parse it as one span.
+        // Read with a hard cap, then parse the full body.
         var body = new StringBuilder();
         char[] chunk = new char[4096];
         int read;
-        // Keep looping while characters were read and the body length is still below the max.
         while ((read = await reader.ReadAsync(chunk.AsMemory(), cancellationToken).ConfigureAwait(false)) > 0)
         {
-            // Enforce the 1 MiB (MaxResponseChars) response-size cap: an oversized body is
-            // rejected as InvalidResponse rather than parsed or truncated.
+            // Oversized bodies are invalid responses, not parsed/truncated.
             if (body.Length + read > MaxResponseChars)
             {
                 return PasswordScreeningResult.NotVerified(PasswordScreeningFailureReasons.InvalidResponse);
@@ -63,19 +61,19 @@ internal sealed class HibpRangeSuffixMatcher
             }
 
             int separator = line.IndexOf(':');
-            // That line is malformed if it doesn't contain a colon or if the colon is the last character.
+            // Malformed if there is no colon or nothing follows it.
             if (separator <= 0 || separator == line.Length - 1)
             {
                 continue;
             }
 
-            // The suffix is the part before ':', so its length must match the expected suffix length.
+            // Suffix length must match the expected one.
             if (separator != suffix.Length)
             {
                 continue;
             }
 
-            // Counts are unsigned decimal values (0 is valid, e.g. padding entries).
+            // Counts are unsigned decimal (0 is valid for padding entries).
             if (!int.TryParse(
                     line[(separator + 1)..],
                     NumberStyles.None,

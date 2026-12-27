@@ -3,8 +3,8 @@ using System.Threading.RateLimiting;
 namespace BreachScreening.Password.Hibp;
 
 /// <summary>
-/// Outbound rate limiting options for HIBP requests. Each outbound attempt, including retries
-/// from host resilience handlers, consumes one token.
+/// Outbound token-bucket rate limiting for HIBP requests. Each attempt, including retries,
+/// consumes one token.
 /// </summary>
 public sealed class HibpRateLimitingOptions
 {

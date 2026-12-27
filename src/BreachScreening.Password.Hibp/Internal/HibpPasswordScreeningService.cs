@@ -109,7 +109,7 @@ internal sealed class HibpPasswordScreeningService : IPasswordScreeningProvider
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            // Timed out rather than caller-cancelled.
+            // Timed out (not caller-cancelled).
             _logger.LogWarning(
                 "HIBP screening timed out after {Timeout}.",
                 _options.Timeout);
@@ -123,8 +123,7 @@ internal sealed class HibpPasswordScreeningService : IPasswordScreeningProvider
                 throw;
             }
 
-            // HttpClient uses the linked request token for its cancellation exception; surface
-            // the caller's token so callers can match the cancellation they requested.
+            // Surface the caller's token instead of HttpClient's linked token.
             throw new OperationCanceledException(ex.Message, ex, cancellationToken);
         }
         catch (Exception ex) when (cancellationToken.IsCancellationRequested
@@ -155,9 +154,7 @@ internal sealed class HibpPasswordScreeningService : IPasswordScreeningProvider
         }
         catch (Exception ex)
         {
-            // Optional host mapper (nullable delegate): return a failure reason to report
-            // NotVerified, or null/whitespace when the mapper is absent or does not map this
-            // exception so the original exception propagates.
+            // Optional host mapper; null/whitespace means unmapped, so rethrow.
             string? failureReason = _options.ExceptionFailureReasonMapper?.Invoke(ex);
             if (string.IsNullOrWhiteSpace(failureReason))
             {

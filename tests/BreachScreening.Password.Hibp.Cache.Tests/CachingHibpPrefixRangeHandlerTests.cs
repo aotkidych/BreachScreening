@@ -13,7 +13,7 @@ namespace BreachScreening.Password.Hibp.Cache.Tests;
 
 public sealed class CachingHibpPrefixRangeHandlerTests
 {
-    // Default SHA-1 range requests use a 5-character prefix, leaving a 35-character suffix.
+    // Default SHA-1 range requests have a 5-character prefix and 35-character suffix.
     private static readonly string AlphaBody = $"{new string('A', 35)}:1";
     private static readonly string BetaBody = $"{new string('B', 35)}:2";
     private static readonly string Beta22Body = $"{new string('B', 35)}:22";
@@ -1087,7 +1087,7 @@ public sealed class CachingHibpPrefixRangeHandlerTests
         await using ServiceProvider provider = services.BuildServiceProvider();
         var cacheProvider = provider.GetRequiredService<IFusionCacheProvider>();
         var cache = cacheProvider.GetCache(HibpRangeCacheOptions.CacheName);
-        // SHA-1 suffix length (35) is not valid for an NTLM range response (27).
+        // SHA-1 suffix length (35) is invalid for an NTLM range response (27).
         var inner = new StubHttpMessageHandler((_, _) =>
             new HttpResponseMessage(HttpStatusCode.OK)
             {

@@ -1,9 +1,8 @@
 namespace BreachScreening.Password.Hibp.Cache.Internal;
 
 /// <summary>
-/// Validates that a HIBP range response body contains at least one plausible range line for the
-/// requested suffix length, so empty or malformed responses are not cached and re-served as
-/// synthetic 200 responses.
+/// Requires at least one plausible range line for the expected suffix length, so empty or
+/// malformed response bodies are never cached and replayed as synthetic 200 responses.
 /// </summary>
 internal static class HibpRangeResponseValidator
 {

@@ -2,9 +2,9 @@
 
 Optional FusionCache-based caching for `BreachScreening.Password.Hibp` range responses.
 
-The cache stores `200 OK` HIBP range responses keyed by prefix URI and the `Add-Padding` header value. It only caches bodies that are non-empty and contain at least one plausible range line (hex suffix of the expected length for the request, colon, and unsigned occurrence count, max 128 characters per line); other 2xx statuses (`204`, `206`, etc.) and empty/malformed bodies are passed through without caching. It never stores plaintext passwords or full password hashes. By default, compressible responses are stored as standard gzip bytes (~47% smaller than raw text on recorded fixtures) and decompressed on cache hits; tiny, incompressible, and legacy entries remain raw bytes.
+The cache keys `200 OK` range responses by prefix URI and `Add-Padding` header value. It stores only non-empty bodies with at least one plausible range line (expected hex suffix length, colon, unsigned count, max 128 chars/line). Other 2xx statuses and empty/malformed bodies bypass the cache. It never stores passwords or full hashes.
 
-Compression applies only to new cache writes and is controlled by `CompressionEnabled` (default `true`) and `CompressionLevel` (default `CompressionLevel.Optimal`). Set `CompressionEnabled = false` or `CompressionLevel = CompressionLevel.NoCompression` to store new bodies raw. Reads always detect gzip magic, so existing compressed entries remain readable after changing or disabling compression; existing entries keep their encoding until replaced or expired (a `304 Not Modified` revalidation leaves them unchanged), and entries compressed with different levels can coexist because each gzip stream is self-describing.
+By default, compressible bodies are stored as gzip bytes (~47% smaller on recorded fixtures) and decompressed on hits; tiny, incompressible, and legacy entries remain raw. `CompressionEnabled` (default `true`) and `CompressionLevel` (default `Optimal`) affect new writes only. Reads always detect gzip magic, so existing compressed entries stay readable after option changes until replaced or expired; a `304` revalidation keeps the existing encoding.
 
 ## Install
 
@@ -12,7 +12,7 @@ Compression applies only to new cache writes and is controlled by `CompressionEn
 dotnet add package BreachScreening.Password.Hibp.Cache
 ```
 
-Reference it alongside `BreachScreening.Password.Hibp`:
+Use alongside `BreachScreening.Password.Hibp`:
 
 ```csharp
 using BreachScreening.Password.Hibp;
@@ -31,18 +31,17 @@ builder.Services.AddHibpRangeCache(options =>
 });
 ```
 
-Registration order relative to `AddHibpPasswordScreening` does not matter; the cache handler is ordered outermost on the HIBP `HttpClient` so fresh cache hits skip rate limiting, retries, and resilience handlers.
+Registration order relative to `AddHibpPasswordScreening` does not matter. The cache handler runs outermost on the HIBP `HttpClient`, so fresh hits skip rate limiting, retries, and resilience handlers.
 
 ## Cache behavior
 
-- Only `200 OK` responses with a non-empty body containing at least one plausible range line for the request's suffix length are cached; non-`200` 2xx statuses and empty or malformed bodies bypass the cache.
-- Entries read back from memory or a distributed L2 cache are validated before use (body present, bounded to 1 MiB, valid gzip, plausible range line, parseable `ETag`); invalid or corrupt entries are ignored as cache misses and are never served stale or allowed to throw.
-- Fresh entries are served directly from memory for `Duration` without an outbound HIBP request, whether or not they contain `ETag` / `Last-Modified`.
-- Once stale, entries with `ETag` / `Last-Modified` are revalidated with conditional requests (`If-None-Match` / `If-Modified-Since`); a `304 Not Modified` reuses the cached body and restarts the freshness and fail-safe windows only if the cached value is still unchanged, so a concurrent refresh or eviction is not overwritten.
-- Stale entries without conditional metadata are refetched with an unconditional GET.
-- Entries are retained for at most `FailSafeMaxDuration` from the last write or successful `304` revalidation (total lifetime, not an additional stale TTL after `Duration`; with the defaults, stale fallback is available for roughly 4 days after freshness expires, and setting both equal leaves no stale-fallback window). A retained stale body is served when the transport throws `HttpRequestException` or `IOException` (including while reading the response body after headers are received), and the entry is left untouched for the next retry.
+- Entries read from L1/L2 are validated before use (body present and ≤1 MiB, valid gzip, plausible range line, parseable `ETag`); invalid entries are misses and are never served stale or allowed to throw.
+- Fresh entries are served from memory for `Duration` without an HTTP request, with or without `ETag` / `Last-Modified`.
+- Stale entries with validators are revalidated with `If-None-Match` / `If-Modified-Since`. A `304 Not Modified` serves the cached body and restarts freshness/fail-safe windows only if the entry is unchanged (a concurrent refresh or eviction is preserved).
+- Stale entries without validators are refetched unconditionally.
+- Entries live at most `FailSafeMaxDuration` from the last write or successful `304` (total lifetime, not extra stale TTL; defaults leave ~4 days stale; equal values disable stale fallback). A retained stale body is served on transport `HttpRequestException` or `IOException` (including body-read failures), leaving the entry untouched for the next request.
 
-Defaults: `MaxEntries = 1024` target retained entries, `Duration = 72` hours, `FailSafeMaxDuration = 7` days, `CompressionEnabled = true`, and `CompressionLevel = CompressionLevel.Optimal`. The dedicated `MemoryCache` adds compaction headroom (`SizeLimit = ceil(MaxEntries / 0.95)`) so its default 5% compaction watermark stays at or above `MaxEntries`.
+Defaults: `MaxEntries = 1024`, `Duration = 72h`, `FailSafeMaxDuration = 7d`, `CompressionEnabled = true`, `CompressionLevel = Optimal`. The dedicated `MemoryCache` uses `SizeLimit = ceil(MaxEntries / 0.95)` so the 5% compaction watermark stays at or above `MaxEntries`.
 
 ## Extending the cache
 
@@ -62,9 +61,9 @@ builder.Services
     });
 ```
 
-When using a distributed L2 cache, treat it as trusted infrastructure: anyone who can write to it can forge cached range data (including syntactically valid `NotBreached` responses). Require authentication, TLS, network isolation/ACLs, and restricted write access. Structural validation rejects corrupt/malformed entries, but cannot detect well-formed forged data.
+Treat a distributed L2 cache as trusted infrastructure: anyone who can write to it can forge cached range data. Require authentication, TLS, network isolation/ACLs, and restricted write access. Structural validation rejects malformed entries but cannot detect well-formed forged data.
 
-If you subscribe with OpenTelemetry, add the library's meter (`HibpRangeCacheDiagnostics.MeterName`) and FusionCache's meters to collect cache outcome and storage metrics.
+If using OpenTelemetry, subscribe to `HibpRangeCacheDiagnostics.MeterName` and FusionCache's meters for cache outcome and storage metrics.
 
 ## More documentation
 

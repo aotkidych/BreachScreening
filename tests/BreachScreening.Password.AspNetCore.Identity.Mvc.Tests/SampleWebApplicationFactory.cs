@@ -8,9 +8,8 @@ using Microsoft.Extensions.DependencyInjection;
 namespace BreachScreening.Password.AspNetCore.Identity.Mvc.Tests;
 
 /// <summary>
-/// Boots the MVC sample in-memory with:
-/// - a fresh temporary SQLite database file per factory instance (deleted on dispose),
-/// - an in-memory HIBP HTTP handler so tests never call the live HIBP API.
+/// Boots the MVC sample in-memory with a temporary SQLite file per instance
+/// and a stub HIBP handler (no live HIBP calls).
 /// </summary>
 public sealed class SampleWebApplicationFactory : WebApplicationFactory<Program>
 {
@@ -35,8 +34,7 @@ public sealed class SampleWebApplicationFactory : WebApplicationFactory<Program>
     {
         builder.ConfigureServices(services =>
         {
-            // Replace the sample's configured DbContext registration with a fresh
-            // temporary SQLite database unique to this factory instance.
+            // Swap in a fresh temporary SQLite database for this factory instance.
             for (int i = services.Count - 1; i >= 0; i--)
             {
                 Type serviceType = services[i].ServiceType;
@@ -51,8 +49,7 @@ public sealed class SampleWebApplicationFactory : WebApplicationFactory<Program>
                 }
             }
 
-            // Pooling=False releases the SQLite file handle when the host is disposed,
-            // so the temporary database directory can be deleted reliably on Windows.
+            // Pooling=False releases the SQLite handle on dispose so temp files can be deleted.
             services.AddDbContext<AppDbContext>(options =>
                 options.UseSqlite($"Data Source={DatabasePath};Pooling=False"));
 

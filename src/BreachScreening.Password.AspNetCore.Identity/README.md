@@ -2,7 +2,7 @@
 
 ASP.NET Core Identity `IPasswordValidator<TUser>` integration for `BreachScreening.Password`.
 
-This package validates passwords through the configured `IPasswordScreeningService`. Register a provider such as `BreachScreening.Password.Hibp` alongside it.
+Validates passwords through the configured `IPasswordScreeningService`. Register a provider such as `BreachScreening.Password.Hibp` alongside it.
 
 ## Install
 
@@ -25,11 +25,11 @@ builder.Services.AddHibpPasswordScreening(options =>
 builder.Services.AddPasswordScreeningValidator<ApplicationUser>();
 ```
 
-The validator runs during ASP.NET Core Identity password validation flows (registration, password changes, resets, and other user-manager operations) and returns Identity errors such as `PasswordBreached`, `PasswordScreeningUnavailable`, and `PasswordTooLong` as appropriate.
+The validator runs during registration, password changes, resets, and other Identity password validation flows and returns errors such as `PasswordBreached`, `PasswordScreeningUnavailable`, and `PasswordTooLong`.
 
 ## `NotVerified` policy
 
-The default behavior is fail-open (`Allow`):
+The default is fail-open (`Allow`):
 
 ```csharp
 builder.Services.AddPasswordScreeningValidator<ApplicationUser>(options =>
@@ -39,10 +39,10 @@ builder.Services.AddPasswordScreeningValidator<ApplicationUser>(options =>
 ```
 
 - `Allow` (default) — permit the password when screening is unavailable; the validator logs the event.
-- `Reject` — reject the password with error code `PasswordScreeningUnavailable`.
-- `AllowAndRequireChange` — permit the password for now and call `SetChangeRequired(user, true)` on an `IPasswordScreeningUserState<TUser>` adapter. Register an adapter for your user type and enforce the flag in your application flow.
+- `Reject` — reject with error code `PasswordScreeningUnavailable`.
+- `AllowAndRequireChange` — permit now and call `SetChangeRequired(user, true)` on an `IPasswordScreeningUserState<TUser>` adapter. Register an adapter and enforce the flag in your application.
 
-Options can also be bound from the `BreachScreening:Identity` configuration section:
+Options can be bound from configuration:
 
 ```csharp
 builder.Services.Configure<PasswordScreeningValidatorOptions>(

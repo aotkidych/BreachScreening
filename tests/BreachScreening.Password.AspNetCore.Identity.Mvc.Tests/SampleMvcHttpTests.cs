@@ -6,8 +6,8 @@ using Microsoft.AspNetCore.Mvc.Testing;
 namespace BreachScreening.Password.AspNetCore.Identity.Mvc.Tests;
 
 /// <summary>
-/// HTTP-level end-to-end tests for the MVC sample using WebApplicationFactory&lt;Program&gt;
-/// and AngleSharp form parsing. Each test gets its own temporary SQLite database.
+/// HTTP end-to-end tests for the MVC sample using <c>WebApplicationFactory&lt;Program&gt;</c>
+/// and AngleSharp forms; each test gets a temporary SQLite database.
 /// </summary>
 public sealed class SampleMvcHttpTests
 {

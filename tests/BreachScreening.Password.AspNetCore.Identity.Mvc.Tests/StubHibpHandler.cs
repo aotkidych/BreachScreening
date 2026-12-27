@@ -4,9 +4,8 @@ using System.Text;
 namespace BreachScreening.Password.AspNetCore.Identity.Mvc.Tests;
 
 /// <summary>
-/// Deterministic stand-in for api.pwnedpasswords.com. The SHA-1 range for "password"
-/// (prefix 5BAA6) and for the non-blacklisted test password (prefix 56500) report a
-/// match; all other prefixes return a non-matching padded line.
+/// Deterministic stand-in for api.pwnedpasswords.com: SHA-1 ranges for "password" (5BAA6)
+/// and the non-blacklisted test password (56500) report a match; others return a padded non-match.
 /// </summary>
 public sealed class StubHibpHandler : HttpMessageHandler
 {

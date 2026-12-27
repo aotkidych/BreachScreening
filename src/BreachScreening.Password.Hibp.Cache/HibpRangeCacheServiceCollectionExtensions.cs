@@ -37,11 +37,8 @@ public static class HibpRangeCacheServiceCollectionExtensions
                 IValidateOptions<HibpRangeCacheOptions>,
                 HibpRangeCacheOptionsValidator>());
 
-        // Use a dedicated memory cache so the host's IMemoryCache and MemoryCacheOptions
-        // remain isolated. Size is measured in entries (Size = 1 per cached range). With
-        // Add-Padding enabled, each response body is larger, so actual memory is roughly
-        // sizeLimit * body size. MemoryCache's default compaction removes ~5% of SizeLimit,
-        // so add headroom to keep the post-compaction watermark at or above MaxEntries.
+        // Dedicated cache isolates the host's IMemoryCache. Size = 1 per entry, so body bytes
+        // dominate memory; ~5% headroom offsets MemoryCache's default compaction watermark.
         services.AddKeyedSingleton<IMemoryCache>(
             MemoryCacheKey,
             (provider, _) =>
@@ -81,9 +78,8 @@ public static class HibpRangeCacheServiceCollectionExtensions
                 options.DefaultEntryOptions.Duration = cacheOptions.Duration;
                 options.DefaultEntryOptions.Size = 1;
 
-                // Keep logically expired entries retained until the total FailSafeMaxDuration
-                // lifetime from write/revalidation elapses, so the handler can explicitly serve
-                // the cached body when HIBP is unreachable.
+                // Retain expired entries for the full FailSafeMaxDuration so the handler can
+                // explicitly serve stale bodies on transport failures.
                 options.DefaultEntryOptions.IsFailSafeEnabled = true;
                 options.DefaultEntryOptions.FailSafeMaxDuration = cacheOptions.FailSafeMaxDuration;
                 options.DefaultEntryOptions.AllowStaleOnReadOnly = true;

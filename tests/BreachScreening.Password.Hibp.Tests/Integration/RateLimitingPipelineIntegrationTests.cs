@@ -71,8 +71,7 @@ public sealed class RateLimitingPipelineIntegrationTests
         PasswordScreeningResult result = await service.ScreenAsync(
             new PasswordScreeningContext(Password));
 
-        // Only the synthetic local-limiter 429 carries the internal marker header and maps
-        // to RateLimited; an upstream 429 is currently reported as Unavailable.
+        // Only the synthetic local-limiter 429 has the marker header and maps to RateLimited; upstream 429 -> Unavailable.
         Assert.Equal(PasswordScreeningStatus.NotVerified, result.Status);
         Assert.Equal(PasswordScreeningFailureReasons.Unavailable, result.FailureReason);
         Assert.Equal(1, handler.CallCount);

@@ -567,11 +567,8 @@ public sealed class HibpRangeCachePipelineIntegrationTests
             : throw new HttpRequestException("HIBP unavailable"));
         await using ServiceProvider provider = CreateProvider(handler, options =>
         {
-            // Total lifetime is FailSafeMaxDuration (4000 ms) from the write, not
-            // Duration + FailSafeMaxDuration (6000 ms). Sampling at ~3000 ms leaves
-            // 1000 ms of headroom on both edges of the stale window, and sampling at
-            // ~5000 ms is still stale under the old Duration + FailSafeMaxDuration
-            // behavior while leaving 1000 ms of headroom on both expiry edges.
+            // Total lifetime is FailSafeMaxDuration (4000 ms) from write, not Duration + FailSafeMaxDuration.
+            // Sampling at ~3000 ms and ~5000 ms keeps ~1000 ms headroom on the stale-window edges.
             options.Duration = TimeSpan.FromMilliseconds(2000);
             options.FailSafeMaxDuration = TimeSpan.FromMilliseconds(4000);
         });

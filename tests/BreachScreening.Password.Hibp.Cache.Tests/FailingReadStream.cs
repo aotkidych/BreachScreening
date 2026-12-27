@@ -3,7 +3,7 @@ using System.Text;
 namespace BreachScreening.Password.Hibp.Cache.Tests;
 
 /// <summary>
-/// Streams a short prefix and then throws, simulating a transport failure mid-response.
+/// Streams a short prefix, then throws to simulate a mid-response transport failure.
 /// </summary>
 internal sealed class FailingReadStream(Exception exception, byte[]? prefix = null) : Stream
 {
