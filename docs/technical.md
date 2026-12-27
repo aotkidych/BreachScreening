@@ -465,8 +465,13 @@ Request flow:
 ```text
 GET with URI
   +-- not GET / no URI -> bypass
-  +-- fresh entry -> cached 200 (no HTTP call)
-  +-- no entry / stale entry
+  +-- fresh-only FusionCache read (`AllowStaleOnReadOnly = false`, using the named cache's default entry options)
+  |     +-- valid fresh entry -> cached 200 (hit); no HTTP call and no second cache read
+  |     +-- invalid fresh entry -> discard; treat as no cached entry and never use for stale fallback
+  |     +-- no entry (absent or stale)
+  |           +-- stale-capable FusionCache read (default options, `AllowStaleOnReadOnly = true`)
+  |                 +-- invalid stale entry -> discard (treated as no entry)
+  +-- no usable cached entry, or a stale cached entry
         +-- has ETag or Last-Modified -> conditional GET; else unconditional GET
         +-- transport HttpRequestException/IOException with cached entry -> stale cached 200, entry untouched
         +-- 304 Not Modified -> reuse cached body; restart timers only if entry unchanged
@@ -476,14 +481,79 @@ GET with URI
         +-- 200 empty/malformed -> bypass, do not cache
 ```
 
-Entry lifetime:
+Fresh cache hits therefore perform a single FusionCache lookup. The stale-capable lookup runs only when the fresh lookup returns no entry, keeping the extra read off the common hit path.
+
+### Cache read/write operations
+
+Cache read operation:
 
 ```text
-last write / successful 304
-  |-- 0..Duration -> fresh: served directly
-  |-- Duration..FailSafeMaxDuration -> stale: refetch/revalidate; cached body only on transport failure
-  +-- after FailSafeMaxDuration -> evicted/unavailable
+GET with URI
+  +-- Key = KeyPrefix + RequestUri.AbsoluteUri + "|" + Add-Padding (absent => "false")
+  +-- not GET / no URI -> bypass (no read, no write)
+  |
+  +-- READ #1: fresh-only lookup
+  |     (AllowStaleOnReadOnly = false, inherits named-cache DefaultEntryOptions)
+  |     +-- entry returned -> validate entry:
+  |     |     +-- null/empty body, >1 MiB, invalid ETag, bad/truncated/oversized gzip,
+  |     |     |   or no plausible range line -> discard entry; do NOT use for stale fallback
+  |     |     |   -> continue to HTTP request as uncached (no conditional metadata)
+  |     |     +-- valid -> decompress if gzip -> Hit
+  |     |           -> metric: hit (bytes_saved += decompressed length)
+  |     |           -> return synthetic 200 with cached body (no HTTP call)
+  |     |
+  |     +-- no entry (absent or stale) -> READ #2
+  |
+  +-- READ #2: stale-capable lookup (only after READ #1 misses)
+        (default options, AllowStaleOnReadOnly = true)
+        +-- entry returned -> validate entry:
+        |     +-- invalid -> discard; treat as uncached (no stale fallback)
+        |     +-- valid -> keep as stale candidate:
+        |           - used for conditional request headers
+        |           - used for stale fallback on transport failure
+        +-- no entry -> no cached candidate (miss path)
 ```
+
+Cache write and HTTP-request operations (after cache reads):
+
+```text
+cached candidate (if any):
+  +-- has ETag and/or Last-Modified -> add If-None-Match / If-Modified-Since headers
+  +-- send request to inner handlers (resilience, rate limiting, HTTP)
+  |
+  +-- transport HttpRequestException/IOException before response headers
+  |     +-- valid cached candidate -> Stale outcome; serve cached 200; entry untouched
+  |     +-- no candidate -> propagate exception
+  |
+  +-- 304 Not Modified
+  |     +-- no cached candidate or no conditional metadata -> Bypass; return 304
+  |     +-- valid cached candidate:
+  |           +-- re-read current entry for key
+  |           +-- current equals cached (body/ETag/Last-Modified)
+  |           |     -> WRITE: SetAsync(key, cached) -> restart Duration/FailSafe timers
+  |           +-- current changed/evicted -> no write (concurrent update wins)
+  |           +-- Revalidated outcome; serve cached 200 body
+  |
+  +-- response status != 200
+  |     -> Bypass; return response; no read/write
+  |
+  +-- 200 OK
+        +-- Content-Length > 1 MiB -> propagate HttpRequestException; no write
+        +-- read body up to 1 MiB (transport failure with valid candidate -> Stale outcome)
+        +-- body empty/malformed or wrong suffix length -> Bypass; return 200 uncached; no write
+        +-- cacheable body:
+              +-- compress with gzip only if smaller (per compression options)
+              +-- WRITE: SetAsync(key, new entry { Body, ETag, LastModified })
+              +-- outcome: miss (no cached candidate) or refreshed (stale candidate existed)
+              +-- return original (decompressed) 200 response body
+```
+
+Notes:
+
+- Fresh and stale are based on FusionCache logical expiry (`Duration`); stale retention until `FailSafeMaxDuration` relies on FusionCache fail-safe entry retention and the named cache's `AllowStaleOnReadOnly = true` default.
+- FusionCache reads check L1 (the dedicated `MemoryCache`) first and consult a configured L2/backplane per FusionCache behavior; `SetAsync` writes through to configured levels. The fresh-only/stale-capable distinction only controls whether an expired entry may be returned by that read-only lookup.
+- The handler only writes on a cacheable `200` response or an unchanged `304` revalidation. It never writes on bypass, malformed responses, cancellation, or race-lost revalidation.
+- Invalid entries are never served and never used as stale fallback; they are treated as missing on that request and replaced by the next cacheable `200` write.
 
 `CompressionEnabled` and `CompressionLevel` affect new writes only. Reads always detect gzip magic and decompress; raw, gzip, and mixed-level entries coexist. `NoCompression` stores new writes raw; bodies that do not shrink are stored raw. A `304` preserves the existing body encoding. Changing compression settings does not rewrite existing entries.
 

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- HIBP range cache now performs a fresh-only FusionCache lookup first, so fresh cache hits require a single cache read; stale entries are fetched only when the fresh lookup misses.
+
 ## [1.0.0-preview.5] - 2026-12-26
 
 ### Added

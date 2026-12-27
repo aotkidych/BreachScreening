@@ -20,6 +20,7 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
     private const int MaxETagLength = 1024;
 
     private readonly IFusionCache _cache;
+    private readonly FusionCacheEntryOptions _freshOnlyReadOptions;
     private readonly string _keyPrefix;
     private readonly HibpRangeCacheCompressionSettings _compressionSettings;
     private readonly HibpRangeCacheMetrics? _metrics;
@@ -33,6 +34,8 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
     {
         ArgumentNullException.ThrowIfNull(cacheProvider);
         _cache = cacheProvider.GetCache(HibpRangeCacheOptions.CacheName);
+        _freshOnlyReadOptions = _cache.CreateEntryOptions(
+            static options => options.AllowStaleOnReadOnly = false);
 
         HibpRangeCacheOptions? cacheOptions = options?.Value;
         _keyPrefix = cacheOptions?.KeyPrefix ?? HibpRangeCacheOptions.DefaultKeyPrefix;
@@ -56,36 +59,43 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
         // Key by request URI (prefix only, never password/full hash) plus Add-Padding value.
         string cacheKey = $"{_keyPrefix}{request.RequestUri.AbsoluteUri}|{GetAddPaddingValue(request)}";
 
-        HibpRangeCacheEntry? cached = await _cache
+        // Read the fresh path first so the common cached-hit case needs only one lookup.
+        HibpRangeCacheEntry? fresh = await _cache
             .GetOrDefaultAsync<HibpRangeCacheEntry?>(
                 cacheKey,
                 defaultValue: null,
-                options: null,
+                options: _freshOnlyReadOptions,
                 token: cancellationToken)
             .ConfigureAwait(false);
 
+        HibpRangeCacheEntry? cached = null;
         byte[] cachedBody = [];
-        if (cached is not null)
+        if (fresh is not null)
         {
-            // Serve fresh entries directly; revalidate only after Duration expires.
-            HibpRangeCacheEntry? fresh = await _cache
-                .GetOrDefaultAsync<HibpRangeCacheEntry?>(
-                    cacheKey,
-                    defaultValue: null,
-                    options: new FusionCacheEntryOptions { AllowStaleOnReadOnly = false },
-                    token: cancellationToken)
-                .ConfigureAwait(false);
-
-            if (fresh is not null
-                && TryGetValidatedCachedBody(fresh, request.RequestUri, out byte[] freshBody))
+            if (TryGetValidatedCachedBody(fresh, request.RequestUri, out byte[] freshBody))
             {
                 _metrics?.Record(HibpRangeCacheOutcome.Hit, freshBody.Length);
                 return CreateCachedOkResponse(freshBody);
             }
 
             // Shared cache entries are untrusted: discard invalid ones instead of serving them
-            // or using them for stale fallback.
-            if (!TryGetValidatedCachedBody(cached, request.RequestUri, out cachedBody))
+            // or using them for stale fallback. Do not fall back to the stale path when the
+            // current fresh entry is invalid.
+        }
+        else
+        {
+            // Fresh lookup missed (absent or stale); fetch any stale entry for conditional
+            // revalidation or transport-failure fallback.
+            cached = await _cache
+                .GetOrDefaultAsync<HibpRangeCacheEntry?>(
+                    cacheKey,
+                    defaultValue: null,
+                    options: null,
+                    token: cancellationToken)
+                .ConfigureAwait(false);
+
+            if (cached is not null
+                && !TryGetValidatedCachedBody(cached, request.RequestUri, out cachedBody))
             {
                 cached = null;
             }

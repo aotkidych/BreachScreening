@@ -14,7 +14,7 @@ public sealed class CachingHibpPrefixRangeHandlerRaceTests
     private static readonly string BetaBody = $"{new string('B', 35)}:22";
 
     [Fact]
-    public async Task SendAsync_UsesFreshEntry_WhenSecondReadReturnsNewerEntryWithoutConditionalMetadata()
+    public async Task SendAsync_UsesFreshEntry_WithSingleLookup()
     {
         var proxy = DispatchProxy.Create<IFusionCache, ScriptedFusionCacheProxy>();
         var fake = (ScriptedFusionCacheProxy)(object)proxy;
@@ -30,24 +30,24 @@ public sealed class CachingHibpPrefixRangeHandlerRaceTests
 
         string body = await SendAsync(client);
 
-        Assert.Equal(BetaBody, body);
+        Assert.Equal(AlphaBody, body);
         Assert.Equal(0, inner.CallCount);
-        Assert.Equal(2, fake.GetCallCount);
+        Assert.Equal(1, fake.GetCallCount);
+        Assert.False(fake.FirstReadOptions?.AllowStaleOnReadOnly ?? true);
     }
 
     [Fact]
-    public async Task SendAsync_UsesFreshEntry_WhenSecondReadReturnsEntryWithConditionalMetadata()
+    public async Task SendAsync_RevalidatesStaleEntry_WhenFreshLookupMisses()
     {
         var proxy = DispatchProxy.Create<IFusionCache, ScriptedFusionCacheProxy>();
         var fake = (ScriptedFusionCacheProxy)(object)proxy;
-        fake.FirstEntry = Entry(AlphaBody);
+        fake.FirstEntry = null;
         fake.SecondEntry = new HibpRangeCacheEntry
         {
             Body = Encoding.UTF8.GetBytes(BetaBody),
             ETag = "\"etag-b\""
         };
-        var inner = new StubHttpMessageHandler(
-            (_, _) => throw new InvalidOperationException("Inner handler should not be called."));
+        var inner = new StubHttpMessageHandler((_, _) => new HttpResponseMessage(HttpStatusCode.NotModified));
         var handler = new CachingHibpPrefixRangeHandler(new FakeFusionCacheProvider(proxy))
         {
             InnerHandler = inner
@@ -57,8 +57,11 @@ public sealed class CachingHibpPrefixRangeHandlerRaceTests
         string body = await SendAsync(client);
 
         Assert.Equal(BetaBody, body);
-        Assert.Equal(0, inner.CallCount);
-        Assert.Equal(2, fake.GetCallCount);
+        Assert.Equal(1, inner.CallCount);
+        Assert.Equal("\"etag-b\"", inner.IfNoneMatch);
+        Assert.False(fake.FirstReadOptions?.AllowStaleOnReadOnly ?? true);
+        // Fresh lookup + stale fallback lookup + current-entry check after 304.
+        Assert.Equal(3, fake.GetCallCount);
     }
 
     private static HibpRangeCacheEntry Entry(string body) =>
@@ -88,6 +91,8 @@ public sealed class CachingHibpPrefixRangeHandlerRaceTests
 
         public HibpRangeCacheEntry? SecondEntry { get; set; }
 
+        public FusionCacheEntryOptions? FirstReadOptions { get; private set; }
+
         public int GetCallCount => Volatile.Read(ref _getCallCount);
 
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
@@ -95,9 +100,25 @@ public sealed class CachingHibpPrefixRangeHandlerRaceTests
             string methodName = targetMethod?.Name
                 ?? throw new InvalidOperationException("Target method was null.");
 
+            if (methodName == nameof(IFusionCache.CreateEntryOptions))
+            {
+                var options = new FusionCacheEntryOptions();
+                if (args is { Length: > 0 } && args[0] is Action<FusionCacheEntryOptions> setupAction)
+                {
+                    setupAction(options);
+                }
+
+                return options;
+            }
+
             if (methodName == nameof(IFusionCache.GetOrDefaultAsync))
             {
                 int callNumber = Interlocked.Increment(ref _getCallCount);
+                if (callNumber == 1 && args is { Length: > 2 })
+                {
+                    FirstReadOptions = args[2] as FusionCacheEntryOptions;
+                }
+
                 object? value = callNumber == 1 ? FirstEntry : SecondEntry;
                 return CreateAsyncResult(targetMethod.ReturnType, targetMethod.GetGenericArguments()[0], value);
             }
@@ -129,7 +150,10 @@ public sealed class CachingHibpPrefixRangeHandlerRaceTests
                 object? result = valueType == resultType
                     ? value
                     : resultType.IsValueType ? Activator.CreateInstance(resultType) : null;
-                return Activator.CreateInstance(returnType, new object?[] { result })!;
+                return typeof(ValueTask)
+                    .GetMethod(nameof(ValueTask.FromResult))!
+                    .MakeGenericMethod(resultType)
+                    .Invoke(null, [result])!;
             }
 
             if (returnType.IsGenericType

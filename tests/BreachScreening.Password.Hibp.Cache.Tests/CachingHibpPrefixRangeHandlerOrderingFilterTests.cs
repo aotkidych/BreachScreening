@@ -74,9 +74,12 @@ public sealed class CachingHibpPrefixRangeHandlerOrderingFilterTests
 
     private sealed class FakeFusionCacheProvider : IFusionCacheProvider
     {
-        public IFusionCache GetCache(string cacheName) => null!;
+        private readonly IFusionCache _cache = new FusionCache(
+            Microsoft.Extensions.Options.Options.Create(new FusionCacheOptions()));
 
-        public IFusionCache? GetCacheOrNull(string cacheName) => null;
+        public IFusionCache GetCache(string cacheName) => _cache;
+
+        public IFusionCache? GetCacheOrNull(string cacheName) => _cache;
     }
 
     private sealed class TestHandlerBuilder : HttpMessageHandlerBuilder
