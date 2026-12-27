@@ -363,6 +363,45 @@ public sealed class CachingHibpPrefixRangeHandlerTests
     }
 
     [Fact]
+    public async Task SendAsync_ServesCompressedStaleBody_WhenRequestThrowsHttpRequestException()
+    {
+        string body = string.Concat(
+            Enumerable.Repeat($"{new string('A', 35)}:1\r\n", 1_000));
+        byte[] stored = HibpRangeCacheCompression.Compress(
+            Encoding.UTF8.GetBytes(body),
+            HibpRangeCacheCompressionSettings.Default);
+        Assert.True(HibpRangeCacheCompression.IsCompressed(stored));
+
+        var services = new ServiceCollection();
+        services.AddHibpRangeCache(options =>
+        {
+            options.Duration = TimeSpan.FromMilliseconds(50);
+            options.FailSafeMaxDuration = TimeSpan.FromMinutes(1);
+        });
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        var cacheProvider = provider.GetRequiredService<IFusionCacheProvider>();
+        var cache = cacheProvider.GetCache(HibpRangeCacheOptions.CacheName);
+        Uri uri = new("https://example.com/range/ABCDE");
+        await cache.SetAsync(
+            $"{HibpRangeCacheOptions.DefaultKeyPrefix}{uri.AbsoluteUri}|false",
+            new HibpRangeCacheEntry { Body = stored, ETag = "\"etag-a\"" });
+        await Task.Delay(TimeSpan.FromMilliseconds(200));
+
+        var inner = new StubHttpMessageHandler((_, _) =>
+            throw new HttpRequestException("HIBP unavailable"));
+        var handler = new CachingHibpPrefixRangeHandler(cacheProvider)
+        {
+            InnerHandler = inner
+        };
+        using var client = new HttpClient(handler);
+
+        string responseBody = await SendAsync(client, uri, addPadding: false);
+
+        Assert.Equal(body, responseBody);
+        Assert.Equal(1, inner.CallCount);
+    }
+
+    [Fact]
     public async Task SendAsync_ServesCachedBody_WhenRequestThrowsIOException()
     {
         var services = new ServiceCollection();

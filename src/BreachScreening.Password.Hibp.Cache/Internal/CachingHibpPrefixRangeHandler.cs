@@ -71,6 +71,7 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
 
         HibpRangeCacheEntry? cached = null;
         int cachedBodyLength = 0;
+        RecyclableMemoryStream? cachedBodyStream = null;
         if (fresh is not null)
         {
             if (TryGetValidatedCachedBody(
@@ -104,13 +105,16 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
                 && !TryGetValidatedCachedBody(
                     cached,
                     request.RequestUri,
-                    keepDecompressedStream: false,
+                    keepDecompressedStream: true,
                     out cachedBodyLength,
-                    out _))
+                    out cachedBodyStream))
             {
                 cached = null;
             }
         }
+
+        using PooledBodyLease? cachedBodyLease =
+            cachedBodyStream is null ? null : new PooledBodyLease(cachedBodyStream);
 
         bool hasConditionalMetadata = cached is not null && HasConditionalMetadata(cached);
         if (hasConditionalMetadata)
@@ -139,7 +143,11 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
         {
             // HIBP unreachable with a cached body: serve stale and leave the entry untouched
             // so the next request still fetches or revalidates.
-            return ServeStaleResponse(cached!.Body, cachedBodyLength, ex);
+            return ServeStaleResponse(
+                cached!.Body,
+                cachedBodyLease?.Take(),
+                cachedBodyLength,
+                ex);
         }
 
         if (response.StatusCode == HttpStatusCode.NotModified)
@@ -173,7 +181,7 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
             }
 
             _metrics?.Record(HibpRangeCacheOutcome.Revalidated, cachedBodyLength);
-            return CreateCachedOkResponse(cached.Body);
+            return CreateCachedOkResponse(cached.Body, cachedBodyLease?.Take());
         }
 
         if (response.StatusCode != HttpStatusCode.OK)
@@ -191,7 +199,6 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
             long? contentLength = response.Content.Headers.ContentLength;
             if (contentLength is > MaxResponseBodyBytes)
             {
-                responseTooLarge = true;
                 throw new HttpRequestException(
                     $"The HIBP range response exceeded the maximum supported size of {MaxResponseBodyBytes} bytes.");
             }
@@ -221,7 +228,11 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
                 && ex is HttpRequestException or IOException)
             {
                 // Transport failed after headers (e.g. body-read reset): serve the retained cached body.
-                return ServeStaleResponse(cached!.Body, cachedBodyLength, ex);
+                return ServeStaleResponse(
+                    cached!.Body,
+                    cachedBodyLease?.Take(),
+                    cachedBodyLength,
+                    ex);
             }
 
             // Cache only valid range bodies; empty/malformed bodies must not replay as cached responses.
@@ -332,6 +343,7 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
 
     private HttpResponseMessage ServeStaleResponse(
         byte[] storedBody,
+        RecyclableMemoryStream? decompressedBody,
         int decompressedLength,
         Exception exception)
     {
@@ -340,7 +352,25 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
             "HIBP range request failed; serving the stale cached response.");
 
         _metrics?.Record(HibpRangeCacheOutcome.Stale, decompressedLength);
-        return CreateCachedOkResponse(storedBody);
+        return CreateCachedOkResponse(storedBody, decompressedBody);
+    }
+
+    private sealed class PooledBodyLease(RecyclableMemoryStream? stream) : IDisposable
+    {
+        private RecyclableMemoryStream? _stream = stream;
+
+        public RecyclableMemoryStream? Take()
+        {
+            RecyclableMemoryStream? stream = _stream;
+            _stream = null;
+            return stream;
+        }
+
+        public void Dispose()
+        {
+            _stream?.Dispose();
+            _stream = null;
+        }
     }
 
     private static HttpResponseMessage CreateCachedOkResponse(

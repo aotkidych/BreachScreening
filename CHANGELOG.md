@@ -7,11 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-preview.6] - 2026-12-27
+
 ### Changed
 
 - HIBP range cache now performs a fresh-only FusionCache lookup first, so fresh cache hits require a single cache read; stale entries are fetched only when the fresh lookup misses.
 - HIBP range response matching now streams lines incrementally through a bounded line buffer instead of buffering the full response body, avoiding `StringBuilder` growth copies, the full-body `ToString()` copy, and intermediate `Array.Resize` allocations on cached and live responses.
-- HIBP range cache now validates and serves fresh gzip-compressed cached bodies from a single pooled decompression pass instead of decompressing twice or allocating a full decompressed `byte[]` per hit; invalid or oversized compressed entries are still rejected as cache misses.
+- HIBP range cache now validates and serves gzip-compressed cached bodies from a single pooled decompression pass (including stale revalidation and fallback paths) instead of decompressing twice or allocating a full decompressed `byte[]` per hit; invalid or oversized compressed entries are still rejected as cache misses.
 - MVC sample now binds `Hibp:RateLimiting` configuration once at startup instead of rerunning configuration binding inside the per-resolution options callback.
 - HIBP provider and range cache metrics now check `Instrument.Enabled` before constructing `TagList` or recording, avoiding tag allocations when no listener is subscribed.
 - SHA-1 and NTLM password hashing now use bounded stack-allocated buffers instead of per-call heap `byte[]` allocations while preserving buffer zeroing and max-length validation.
