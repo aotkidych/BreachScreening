@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- HIBP range cache streaming validation now uses stack-allocated read/line buffers.
+- Refactored HIBP range cache internals by extracting cached-entry validation, response-body reading, and pooled stream ownership transfer into `HibpRangeCacheEntryValidator`, `HibpRangeResponseBodyReader`, and `RecyclableStreamLease`; removed the dead streaming-validation branch and redundant Content-Length overflow flag.
+- Added unit tests for known `Content-Length` early EOF/extra-byte handling and `DecompressToStream` gzip length validation.
+- Documented avoiding repeated configuration binding inside `AddHibpPasswordScreening` callbacks.
+
 ## [1.0.0-preview.6] - 2026-12-27
 
 ### Changed

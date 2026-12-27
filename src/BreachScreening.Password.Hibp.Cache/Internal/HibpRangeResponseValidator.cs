@@ -50,14 +50,14 @@ internal static class HibpRangeResponseValidator
             return false;
         }
 
-        byte[] chunk = new byte[4096];
-        byte[] lineBuffer = new byte[MaxLineLength + 1];
+        Span<byte> chunk = stackalloc byte[4096];
+        Span<byte> lineBuffer = stackalloc byte[MaxLineLength + 1];
         int lineLength = 0;
         int totalBytes = 0;
         var foundValidEntry = false;
         int read;
 
-        while ((read = body.Read(chunk, 0, chunk.Length)) > 0)
+        while ((read = body.Read(chunk)) > 0)
         {
             if (read > expectedLength - totalBytes)
             {
@@ -71,14 +71,14 @@ internal static class HibpRangeResponseValidator
                 continue;
             }
 
-            foreach (byte value in chunk.AsSpan(0, read))
+            foreach (byte value in chunk[..read])
             {
                 if (value is (byte)'\r' or (byte)'\n')
                 {
                     if (lineLength > 0
                         && lineLength <= MaxLineLength
                         && IsPlausibleRangeLine(
-                            lineBuffer.AsSpan(0, lineLength),
+                            lineBuffer[..lineLength],
                             expectedSuffixLength))
                     {
                         foundValidEntry = true;
@@ -99,7 +99,7 @@ internal static class HibpRangeResponseValidator
         if (!foundValidEntry && lineLength > 0 && lineLength <= MaxLineLength)
         {
             foundValidEntry = IsPlausibleRangeLine(
-                lineBuffer.AsSpan(0, lineLength),
+                lineBuffer[..lineLength],
                 expectedSuffixLength);
         }
 

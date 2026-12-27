@@ -80,6 +80,8 @@ services.AddHibpPasswordScreening(options =>
 var result = await screeningService.ScreenAsync(new PasswordScreeningContext(password));
 ```
 
+HIBP provider construction is deferred until the provider is actually invoked, so blacklist-short-circuited requests do not construct it. Because HIBP options are created per provider resolution through `IOptionsFactory`, keep the `AddHibpPasswordScreening` configure callback cheap and avoid binding configuration inside it. Bind configuration sections once at startup (as the MVC sample does for `Hibp:RateLimiting`) and copy the bound values into the options callback.
+
 ## Provider composition
 
 `CompositePasswordScreeningService` implements `IPasswordScreeningService` and invokes `IEnumerable<IPasswordScreeningProvider>` ordered by ascending `Order` (default `PasswordScreeningProviderOrders.Default`/`0`), with registration order breaking ties:

@@ -195,6 +195,61 @@ public sealed class CachingHibpPrefixRangeHandlerTests
     }
 
     [Fact]
+    public async Task SendAsync_TrimsBody_WhenStreamEndsBeforeDeclaredContentLength()
+    {
+        var services = new ServiceCollection();
+        services.AddHibpRangeCache();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        var cacheProvider = provider.GetRequiredService<IFusionCacheProvider>();
+        var inner = new StubHttpMessageHandler((_, _) =>
+            new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new KnownLengthContent(
+                    Encoding.UTF8.GetBytes(AlphaBody),
+                    declaredLength: Encoding.UTF8.GetByteCount(AlphaBody) + 10)
+            });
+        var handler = new CachingHibpPrefixRangeHandler(cacheProvider)
+        {
+            InnerHandler = inner
+        };
+        using var client = new HttpClient(handler);
+
+        string body = await SendAsync(
+            client,
+            new Uri("https://example.com/range/ABCDE"),
+            addPadding: false);
+
+        Assert.Equal(AlphaBody, body);
+        Assert.Equal(1, inner.CallCount);
+    }
+
+    [Fact]
+    public async Task SendAsync_ThrowsInvalidDataException_WhenStreamExceedsDeclaredContentLength()
+    {
+        var services = new ServiceCollection();
+        services.AddHibpRangeCache();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        var cacheProvider = provider.GetRequiredService<IFusionCacheProvider>();
+        byte[] body = Encoding.UTF8.GetBytes($"{AlphaBody}\nextra");
+        var inner = new StubHttpMessageHandler((_, _) =>
+            new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new KnownLengthContent(
+                    body,
+                    declaredLength: Encoding.UTF8.GetByteCount(AlphaBody))
+            });
+        var handler = new CachingHibpPrefixRangeHandler(cacheProvider)
+        {
+            InnerHandler = inner
+        };
+        using var client = new HttpClient(handler);
+
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            SendAsync(client, new Uri("https://example.com/range/ABCDE"), addPadding: false));
+        Assert.Equal(1, inner.CallCount);
+    }
+
+    [Fact]
     public async Task SendAsync_ThrowsHttpRequestException_WhenResponseBodyExceedsMaximumSize()
     {
         var services = new ServiceCollection();
@@ -1251,6 +1306,29 @@ public sealed class CachingHibpPrefixRangeHandlerTests
             ReadAttempted = true;
             throw new InvalidOperationException("Response body should not be read.");
         }
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
+    }
+
+    private sealed class KnownLengthContent : HttpContent
+    {
+        private readonly byte[] _body;
+
+        public KnownLengthContent(byte[] body, long declaredLength)
+        {
+            _body = body;
+            Headers.ContentLength = declaredLength;
+        }
+
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>
+            stream.WriteAsync(_body, 0, _body.Length);
+
+        protected override Task<Stream> CreateContentReadStreamAsync() =>
+            Task.FromResult<Stream>(new MemoryStream(_body, writable: false));
 
         protected override bool TryComputeLength(out long length)
         {
