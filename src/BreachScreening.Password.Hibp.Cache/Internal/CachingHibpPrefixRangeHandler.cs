@@ -69,13 +69,13 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
             .ConfigureAwait(false);
 
         HibpRangeCacheEntry? cached = null;
-        byte[] cachedBody = [];
+        int cachedBodyLength = 0;
         if (fresh is not null)
         {
-            if (TryGetValidatedCachedBody(fresh, request.RequestUri, out byte[] freshBody))
+            if (TryGetValidatedCachedBody(fresh, request.RequestUri, out int freshBodyLength))
             {
-                _metrics?.Record(HibpRangeCacheOutcome.Hit, freshBody.Length);
-                return CreateCachedOkResponse(freshBody);
+                _metrics?.Record(HibpRangeCacheOutcome.Hit, freshBodyLength);
+                return CreateCachedOkResponse(fresh.Body);
             }
 
             // Shared cache entries are untrusted: discard invalid ones instead of serving them
@@ -95,7 +95,7 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
                 .ConfigureAwait(false);
 
             if (cached is not null
-                && !TryGetValidatedCachedBody(cached, request.RequestUri, out cachedBody))
+                && !TryGetValidatedCachedBody(cached, request.RequestUri, out cachedBodyLength))
             {
                 cached = null;
             }
@@ -128,7 +128,7 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
         {
             // HIBP unreachable with a cached body: serve stale and leave the entry untouched
             // so the next request still fetches or revalidates.
-            return ServeStaleResponse(cachedBody, ex);
+            return ServeStaleResponse(cached!.Body, cachedBodyLength, ex);
         }
 
         if (response.StatusCode == HttpStatusCode.NotModified)
@@ -161,8 +161,8 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
                     .ConfigureAwait(false);
             }
 
-            _metrics?.Record(HibpRangeCacheOutcome.Revalidated, cachedBody.Length);
-            return CreateCachedOkResponse(cachedBody);
+            _metrics?.Record(HibpRangeCacheOutcome.Revalidated, cachedBodyLength);
+            return CreateCachedOkResponse(cached.Body);
         }
 
         if (response.StatusCode != HttpStatusCode.OK)
@@ -226,7 +226,7 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
                 && ex is HttpRequestException or IOException)
             {
                 // Transport failed after headers (e.g. body-read reset): serve the retained cached body.
-                return ServeStaleResponse(cachedBody, ex);
+                return ServeStaleResponse(cached!.Body, cachedBodyLength, ex);
             }
 
             // Cache only valid range bodies; empty/malformed bodies must not replay as cached responses.
@@ -272,32 +272,39 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
     }
 
     private HttpResponseMessage ServeStaleResponse(
-        byte[] cachedBody,
+        byte[] storedBody,
+        int decompressedLength,
         Exception exception)
     {
         _logger?.LogWarning(
             exception,
             "HIBP range request failed; serving the stale cached response.");
 
-        _metrics?.Record(HibpRangeCacheOutcome.Stale, cachedBody.Length);
-        return CreateCachedOkResponse(cachedBody);
+        _metrics?.Record(HibpRangeCacheOutcome.Stale, decompressedLength);
+        return CreateCachedOkResponse(storedBody);
     }
 
-    private static HttpResponseMessage CreateCachedOkResponse(byte[] body) =>
-        new(HttpStatusCode.OK)
+    private static HttpResponseMessage CreateCachedOkResponse(byte[] storedBody)
+    {
+        HttpContent content = HibpRangeCacheCompression.IsCompressed(storedBody)
+            ? new StreamContent(HibpRangeCacheCompression.OpenGZipDecompressedStream(storedBody))
+            : new ByteArrayContent(storedBody);
+
+        return new(HttpStatusCode.OK)
         {
-            Content = new ByteArrayContent(body)
+            Content = content
         };
+    }
 
     /// <summary>
-    /// Validates an L1/L2 entry and returns its decompressed, plausible body.
+    /// Validates an L1/L2 entry and returns the length of its decompressed, plausible body.
     /// </summary>
     private bool TryGetValidatedCachedBody(
         HibpRangeCacheEntry entry,
         Uri requestUri,
-        out byte[] body)
+        out int decompressedLength)
     {
-        body = [];
+        decompressedLength = 0;
         if (entry.Body is not { Length: > 0 } storedBody
             || storedBody.Length > MaxResponseBodyBytes
             || !HasValidConditionalMetadata(entry)
@@ -306,26 +313,39 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
             return false;
         }
 
-        byte[] rawBody;
-        try
+        if (HibpRangeCacheCompression.IsCompressed(storedBody))
         {
-            rawBody = HibpRangeCacheCompression.Decompress(storedBody);
-        }
-        catch (Exception ex) when (ex is InvalidDataException or IOException)
-        {
-            _logger?.LogWarning(ex, "Ignoring invalid cached HIBP range response.");
-            return false;
+            try
+            {
+                int originalLength = HibpRangeCacheCompression.GetOriginalLength(storedBody);
+                using Stream stream = HibpRangeCacheCompression.OpenGZipDecompressedStream(storedBody);
+                if (originalLength <= 0
+                    || !HibpRangeResponseValidator.IsCacheableBody(
+                        stream,
+                        expectedSuffixLength,
+                        originalLength))
+                {
+                    _logger?.LogWarning("Ignoring malformed cached HIBP range response.");
+                    return false;
+                }
+
+                decompressedLength = originalLength;
+                return true;
+            }
+            catch (Exception ex) when (ex is InvalidDataException or IOException)
+            {
+                _logger?.LogWarning(ex, "Ignoring invalid cached HIBP range response.");
+                return false;
+            }
         }
 
-        if (rawBody.Length == 0
-            || rawBody.Length > MaxResponseBodyBytes
-            || !HibpRangeResponseValidator.IsCacheableBody(rawBody, expectedSuffixLength))
+        if (!HibpRangeResponseValidator.IsCacheableBody(storedBody, expectedSuffixLength))
         {
             _logger?.LogWarning("Ignoring malformed cached HIBP range response.");
             return false;
         }
 
-        body = rawBody;
+        decompressedLength = storedBody.Length;
         return true;
     }
 

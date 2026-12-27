@@ -37,25 +37,37 @@ internal sealed class HibpPasswordScreeningMetrics : IDisposable
         HibpHashAlgorithm algorithm,
         TimeSpan elapsed)
     {
-        string outcome = result.Status switch
-        {
-            PasswordScreeningStatus.Breached => "breached",
-            PasswordScreeningStatus.NotBreached => "not_breached",
-            _ => "not_verified"
-        };
-
+        bool recordRequests = _requests.Enabled;
+        bool recordDuration = _duration.Enabled;
         string algorithmTag = algorithm == HibpHashAlgorithm.Ntlm ? "ntlm" : "sha1";
 
-        TagList tags = new()
+        if (recordRequests || recordDuration)
         {
-            { "algorithm", algorithmTag },
-            { "outcome", outcome }
-        };
+            string outcome = result.Status switch
+            {
+                PasswordScreeningStatus.Breached => "breached",
+                PasswordScreeningStatus.NotBreached => "not_breached",
+                _ => "not_verified"
+            };
 
-        _requests.Add(1, tags);
-        _duration.Record(elapsed.TotalSeconds, tags);
+            TagList tags = new()
+            {
+                { "algorithm", algorithmTag },
+                { "outcome", outcome }
+            };
 
-        if (result.Status == PasswordScreeningStatus.NotVerified)
+            if (recordRequests)
+            {
+                _requests.Add(1, tags);
+            }
+
+            if (recordDuration)
+            {
+                _duration.Record(elapsed.TotalSeconds, tags);
+            }
+        }
+
+        if (result.Status == PasswordScreeningStatus.NotVerified && _notVerified.Enabled)
         {
             TagList failureTags = new()
             {

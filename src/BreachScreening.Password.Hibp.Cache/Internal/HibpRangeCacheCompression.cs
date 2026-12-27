@@ -40,6 +40,9 @@ internal static class HibpRangeCacheCompression
         return compressed.Length < rawBody.Length ? compressed : rawBody;
     }
 
+    internal static Stream OpenGZipDecompressedStream(byte[] storedBody) =>
+        new GZipStream(new MemoryStream(storedBody, writable: false), CompressionMode.Decompress);
+
     internal static byte[] Decompress(byte[] storedBody)
     {
         if (!IsCompressed(storedBody))

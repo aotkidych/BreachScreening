@@ -28,14 +28,17 @@ internal sealed class HibpRangeCacheMetrics : IDisposable
 
     public void Record(HibpRangeCacheOutcome outcome, long bytesSaved = 0)
     {
-        TagList tags = new()
+        if (_requests.Enabled)
         {
-            { "outcome", GetOutcomeTag(outcome) }
-        };
+            TagList tags = new()
+            {
+                { "outcome", GetOutcomeTag(outcome) }
+            };
 
-        _requests.Add(1, tags);
+            _requests.Add(1, tags);
+        }
 
-        if (bytesSaved > 0)
+        if (bytesSaved > 0 && _bytesSaved.Enabled)
         {
             _bytesSaved.Add(bytesSaved);
         }

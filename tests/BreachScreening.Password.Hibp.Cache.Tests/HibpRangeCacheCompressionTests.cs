@@ -47,6 +47,22 @@ public sealed class HibpRangeCacheCompressionTests
     }
 
     [Fact]
+    public void OpenGZipDecompressedStream_ReadsCompressedBody()
+    {
+        string line = "003CD215739D7C1B2218670D26F81408237:2\r\n";
+        byte[] raw = Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat(line, 500)));
+        byte[] stored = HibpRangeCacheCompression.Compress(
+            raw,
+            HibpRangeCacheCompressionSettings.Default);
+
+        using Stream stream = HibpRangeCacheCompression.OpenGZipDecompressedStream(stored);
+        using var output = new MemoryStream();
+        stream.CopyTo(output);
+
+        Assert.Equal(raw, output.ToArray());
+    }
+
+    [Fact]
     public void Compress_DisabledOrNoCompression_ReturnsRawBody()
     {
         string line = "003CD215739D7C1B2218670D26F81408237:2\r\n";

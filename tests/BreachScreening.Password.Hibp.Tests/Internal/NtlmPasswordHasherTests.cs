@@ -34,4 +34,27 @@ public sealed class NtlmPasswordHasherTests
 
         Assert.Equal("password", exception.ParamName);
     }
+
+    [Fact]
+    public void ComputeHashHex_AcceptsPasswordAtMaxLength()
+    {
+        var hasher = new NtlmPasswordHasher();
+
+        string actual = hasher.ComputeHashHex(
+            new string('a', BreachScreening.Password.PasswordScreeningContext.MaxPasswordLength));
+
+        Assert.Equal(32, actual.Length);
+    }
+
+    [Fact]
+    public void ComputeHashHex_ThrowsArgumentOutOfRangeException_WhenPasswordExceedsMaxLength()
+    {
+        var hasher = new NtlmPasswordHasher();
+
+        var exception = Assert.Throws<ArgumentOutOfRangeException>(
+            () => hasher.ComputeHashHex(
+                new string('a', BreachScreening.Password.PasswordScreeningContext.MaxPasswordLength + 1)));
+
+        Assert.Equal("password", exception.ParamName);
+    }
 }

@@ -75,6 +75,10 @@ builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options =>
 // Common-password pre-check; runs before HIBP regardless of registration order.
 builder.Services.AddBlacklistPasswordScreening();
 
+// Bind configuration once; the options callback runs on each service resolution.
+HibpRateLimitingOptions rateLimitingOptions = new();
+builder.Configuration.GetSection("Hibp:RateLimiting").Bind(rateLimitingOptions);
+
 // HIBP password screening with host-configured HTTP resilience.
 builder.Services
     .AddHibpPasswordScreening(options =>
@@ -83,7 +87,15 @@ builder.Services
         options.UserAgent = "BreachScreening.Samples.Mvc/1.0";
         // Must exceed the resilience total timeout below.
         options.Timeout = TimeSpan.FromSeconds(10);
-        builder.Configuration.GetSection("Hibp:RateLimiting").Bind(options.RateLimiting);
+        options.RateLimiting = new HibpRateLimitingOptions
+        {
+            Enabled = rateLimitingOptions.Enabled,
+            TokenLimit = rateLimitingOptions.TokenLimit,
+            TokensPerPeriod = rateLimitingOptions.TokensPerPeriod,
+            ReplenishmentPeriod = rateLimitingOptions.ReplenishmentPeriod,
+            QueueLimit = rateLimitingOptions.QueueLimit,
+            QueueProcessingOrder = rateLimitingOptions.QueueProcessingOrder
+        };
         options.ExceptionFailureReasonMapper = static exception => exception switch
         {
             TimeoutRejectedException => PasswordScreeningFailureReasons.Timeout,

@@ -34,4 +34,27 @@ public sealed class Sha1PasswordHasherTests
 
         Assert.Equal("password", exception.ParamName);
     }
+
+    [Fact]
+    public void ComputeHashHex_AcceptsPasswordAtMaxLength()
+    {
+        var hasher = new Sha1PasswordHasher();
+
+        string actual = hasher.ComputeHashHex(
+            new string('a', BreachScreening.Password.PasswordScreeningContext.MaxPasswordLength));
+
+        Assert.Equal(40, actual.Length);
+    }
+
+    [Fact]
+    public void ComputeHashHex_ThrowsArgumentOutOfRangeException_WhenPasswordExceedsMaxLength()
+    {
+        var hasher = new Sha1PasswordHasher();
+
+        var exception = Assert.Throws<ArgumentOutOfRangeException>(
+            () => hasher.ComputeHashHex(
+                new string('a', BreachScreening.Password.PasswordScreeningContext.MaxPasswordLength + 1)));
+
+        Assert.Equal("password", exception.ParamName);
+    }
 }

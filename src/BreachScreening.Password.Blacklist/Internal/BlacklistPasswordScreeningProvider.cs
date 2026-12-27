@@ -9,6 +9,10 @@ internal sealed class BlacklistPasswordScreeningProvider : IPasswordScreeningPro
 
     private static readonly PasswordScreeningResult BlacklistedResult =
         PasswordScreeningResult.Breached(BlacklistOccurrences);
+    private static readonly Task<PasswordScreeningResult> BreachedTask =
+        Task.FromResult(BlacklistedResult);
+    private static readonly Task<PasswordScreeningResult> NoDecisionTask =
+        Task.FromResult(PasswordScreeningResult.NoDecision);
 
     private readonly FrozenSet<UInt128> _hashes;
 
@@ -47,10 +51,8 @@ internal sealed class BlacklistPasswordScreeningProvider : IPasswordScreeningPro
         ArgumentNullException.ThrowIfNull(context);
         cancellationToken.ThrowIfCancellationRequested();
 
-        PasswordScreeningResult result = _hashes.Contains(
-                BlacklistPasswordHashBuilder.ComputeHash(context.Password))
-            ? BlacklistedResult
-            : PasswordScreeningResult.NoDecision;
-        return Task.FromResult(result);
+        return _hashes.Contains(BlacklistPasswordHashBuilder.ComputeHash(context.Password))
+            ? BreachedTask
+            : NoDecisionTask;
     }
 }

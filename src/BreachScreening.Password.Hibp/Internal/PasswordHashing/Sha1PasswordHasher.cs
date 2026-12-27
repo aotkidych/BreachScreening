@@ -7,15 +7,25 @@ internal sealed class Sha1PasswordHasher : IHibpPasswordHasher
 {
     public const int HashHexLength = 40;
 
+    private static readonly int MaxPasswordByteCount =
+        Encoding.UTF8.GetMaxByteCount(PasswordScreeningContext.MaxPasswordLength);
+
     public string ComputeHashHex(string password)
     {
         ArgumentNullException.ThrowIfNull(password);
+        if (password.Length > PasswordScreeningContext.MaxPasswordLength)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(password),
+                $"Password must not exceed {PasswordScreeningContext.MaxPasswordLength} characters.");
+        }
 
-        byte[] buffer = Encoding.UTF8.GetBytes(password);
+        Span<byte> buffer = stackalloc byte[MaxPasswordByteCount];
         Span<byte> hash = stackalloc byte[SHA1.HashSizeInBytes];
         try
         {
-            SHA1.HashData(buffer, hash);
+            int byteCount = Encoding.UTF8.GetBytes(password.AsSpan(), buffer);
+            SHA1.HashData(buffer[..byteCount], hash);
 
             return Convert.ToHexString(hash);
         }

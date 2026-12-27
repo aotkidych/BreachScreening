@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 
 namespace BreachScreening.Password.Hibp.Internal;
 
@@ -18,26 +17,36 @@ internal sealed class HibpRangeSuffixMatcher
         using var reader = new StreamReader(responseStream, leaveOpen: true);
 
         // Read with a hard cap, then parse the full body.
-        var body = new StringBuilder();
+        char[] body = new char[4096];
+        int length = 0;
         char[] chunk = new char[4096];
         int read;
         while ((read = await reader.ReadAsync(chunk.AsMemory(), cancellationToken).ConfigureAwait(false)) > 0)
         {
             // Oversized bodies are invalid responses, not parsed/truncated.
-            if (body.Length + read > MaxResponseChars)
+            if (length + read > MaxResponseChars)
             {
                 return PasswordScreeningResult.NotVerified(PasswordScreeningFailureReasons.InvalidResponse);
             }
 
-            body.Append(chunk, 0, read);
+            if (length + read > body.Length)
+            {
+                int newCapacity = Math.Min(
+                    MaxResponseChars,
+                    Math.Max(body.Length * 2, length + read));
+                Array.Resize(ref body, newCapacity);
+            }
+
+            chunk.AsSpan(0, read).CopyTo(body.AsSpan(length));
+            length += read;
         }
 
-        return MatchBody(body, suffix);
+        return MatchBody(body.AsSpan(0, length), suffix);
     }
 
-    private static PasswordScreeningResult MatchBody(StringBuilder body, string suffix)
+    private static PasswordScreeningResult MatchBody(ReadOnlySpan<char> body, string suffix)
     {
-        ReadOnlySpan<char> remaining = body.ToString().AsSpan();
+        ReadOnlySpan<char> remaining = body;
         var foundValidEntry = false;
 
         while (!remaining.IsEmpty)

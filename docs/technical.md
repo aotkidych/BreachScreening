@@ -34,7 +34,7 @@ The HIBP provider uses the [Have I Been Pwned Pwned Passwords API](https://havei
 
 By default, BreachScreening hashes the password locally with SHA-1, sends only the five-character prefix to the HIBP range API, and matches returned suffixes locally. `HashAlgorithm` (`Sha1` or `Ntlm`) and `PrefixLength` (1–5, default 5) are configurable. Larger prefixes are rejected because they erode k-anonymity. The password and full hash never leave the application.
 
-Password-derived byte buffers are zeroed in `finally` blocks, and the NTLM hasher resets BouncyCastle `MD4Digest` state in `finally` so its internal buffer is cleared. Managed `string` copies (the caller's plaintext and hex hash strings) cannot be reliably zeroed.
+Password-derived byte buffers are stack-allocated where possible (including SHA-1 and NTLM hashing) and zeroed in `finally` blocks, and the NTLM hasher resets BouncyCastle `MD4Digest` state in `finally` so its internal buffer is cleared. Managed `string` copies (the caller's plaintext and hex hash strings) cannot be reliably zeroed.
 
 ## Package architecture
 
@@ -260,7 +260,7 @@ With `AllowAndRequireChange`, `NotVerified` calls `SetChangeRequired(user, true)
 
 ## Metrics
 
-The HIBP provider emits metrics on `HibpPasswordScreeningDiagnostics.MeterName` (`BreachScreening.Password.Hibp`). Metrics are collected only when the meter is subscribed:
+The HIBP provider emits metrics on `HibpPasswordScreeningDiagnostics.MeterName` (`BreachScreening.Password.Hibp`). Metrics are collected only when the meter is subscribed; when instruments are not enabled, recording paths skip tag construction and metric updates:
 
 - `hibp_password_screening.requests` — counter, tags `algorithm`, `outcome`
 - `hibp_password_screening.duration` — histogram (seconds), tags `algorithm`, `outcome`
@@ -498,9 +498,11 @@ GET with URI
   |     |     +-- null/empty body, >1 MiB, invalid ETag, bad/truncated/oversized gzip,
   |     |     |   or no plausible range line -> discard entry; do NOT use for stale fallback
   |     |     |   -> continue to HTTP request as uncached (no conditional metadata)
-  |     |     +-- valid -> decompress if gzip -> Hit
+  |     |     +-- valid -> if gzip, stream-validate decompression (CRC/length/ISIZE and
+  |     |     |   plausible line) without allocating the full decompressed body -> Hit
   |     |           -> metric: hit (bytes_saved += decompressed length)
-  |     |           -> return synthetic 200 with cached body (no HTTP call)
+  |     |           -> return synthetic 200 streaming the decompressed body (GZipStream)
+  |     |              or raw bytes (no HTTP call)
   |     |
   |     +-- no entry (absent or stale) -> READ #2
   |
@@ -555,7 +557,7 @@ Notes:
 - The handler only writes on a cacheable `200` response or an unchanged `304` revalidation. It never writes on bypass, malformed responses, cancellation, or race-lost revalidation.
 - Invalid entries are never served and never used as stale fallback; they are treated as missing on that request and replaced by the next cacheable `200` write.
 
-`CompressionEnabled` and `CompressionLevel` affect new writes only. Reads always detect gzip magic and decompress; raw, gzip, and mixed-level entries coexist. `NoCompression` stores new writes raw; bodies that do not shrink are stored raw. A `304` preserves the existing body encoding. Changing compression settings does not rewrite existing entries.
+`CompressionEnabled` and `CompressionLevel` affect new writes only. Reads detect gzip magic and stream-decompress into the response without allocating a full decompressed body buffer; raw, gzip, and mixed-level entries coexist. `NoCompression` stores new writes raw; bodies that do not shrink are stored raw. A `304` preserves the existing body encoding. Changing compression settings does not rewrite existing entries. Gzip entries are decompressed once during validation and again while streaming to the matcher, trading CPU for lower allocation while preserving rejection of corrupt/truncated cached entries.
 
 The library uses a dedicated `MemoryCache` and named FusionCache; it never modifies host `IMemoryCache`/`MemoryCacheOptions` or the default `IFusionCache`. Entry `Size = 1`, so `MaxEntries` is the target count. `SizeLimit = ceil(MaxEntries / 0.95)` offsets the default 5% compaction watermark (1024 → 1078 limit, 1025 watermark). At the limit, overflowing writes trigger compaction; later misses refetch and repopulate.
 
@@ -664,8 +666,8 @@ The cache package adds a `DelegatingHandler` to the named HIBP client. It caches
 
 Cache reads, revalidation, fallback, and limits:
 
-- Entries from L1/L2 are validated (non-null, non-empty, ≤1 MiB, valid gzip, plausible line, parseable `ETag`); invalid entries are misses, refetched, and never used for stale fallback.
-- Fresh entries are served from memory for `Duration`, with or without metadata.
+- Entries from L1/L2 are validated (non-null, non-empty, ≤1 MiB, valid gzip/CRC/length/ISIZE, plausible line, parseable `ETag`); invalid entries are misses, refetched, and never used for stale fallback. Gzip entries are validated by streaming decompression without allocating the full decompressed body.
+- Fresh entries are served from memory for `Duration`, with or without metadata. Raw entries are served directly; gzip entries are served as a streaming decompressed response to the matcher.
 - Stale entries with `ETag`/`Last-Modified` use conditional requests; `304` becomes a synthetic `200` with the cached body and re-saves the entry to restart freshness/fail-safe windows only if unchanged (preserving concurrent refresh/eviction). Stale entries without metadata use unconditional GET.
 - Bodies are buffered with a 1 MiB cap enforced while reading (oversized `Content-Length` rejected immediately; compressed bodies capped after decompression); oversized responses are not cached and report `NotVerified` / `Unavailable`. A malformed `200` is returned but not cached.
 - Stale fallback serves the cached body only on transport `HttpRequestException`/`IOException` (including body read after headers), leaving the entry untouched. Timeouts, cancellation, non-success statuses, oversized bodies, invalid data, and resilience rejections are not stale fallback.
