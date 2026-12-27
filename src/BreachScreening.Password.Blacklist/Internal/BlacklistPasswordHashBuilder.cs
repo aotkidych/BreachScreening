@@ -71,6 +71,11 @@ internal static class BlacklistPasswordHashBuilder
                 $"Embedded resource '{EmbeddedHashesResourceName}' was not found.");
         byte[] bytes = new byte[stream.Length];
         stream.ReadExactly(bytes);
+        if (bytes.Length == 0 || bytes.Length % 16 != 0)
+        {
+            throw new InvalidOperationException(
+                $"Embedded resource '{EmbeddedHashesResourceName}' must contain one or more 16-byte hashes.");
+        }
 
         var hashes = new UInt128[bytes.Length / 16];
         for (int index = 0; index < hashes.Length; index++)

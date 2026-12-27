@@ -68,6 +68,21 @@ public sealed class HibpPasswordScreeningOptionsValidatorTests
         Assert.Contains("BaseAddress", exception.Message);
     }
 
+    [Theory]
+    [InlineData("https://user:pass@api.pwnedpasswords.com/")]
+    [InlineData("https://user@api.pwnedpasswords.com/")]
+    public void Validate_ThrowsArgumentException_WhenBaseAddressContainsUserInfo(string address)
+    {
+        var options = CreateValidOptions();
+        options.BaseAddress = new Uri(address, UriKind.Absolute);
+
+        var exception = Assert.Throws<ArgumentException>(
+            () => HibpPasswordScreeningOptionsValidator.Validate(options));
+
+        Assert.Contains("BaseAddress", exception.Message);
+        Assert.Contains("user information", exception.Message);
+    }
+
     [Fact]
     public void Validate_AcceptsHttpsBaseAddress()
     {

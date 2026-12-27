@@ -195,12 +195,13 @@ public sealed class CachingHibpPrefixRangeHandlerTests
     }
 
     [Fact]
-    public async Task SendAsync_TrimsBody_WhenStreamEndsBeforeDeclaredContentLength()
+    public async Task SendAsync_ThrowsInvalidDataException_WhenStreamEndsBeforeDeclaredContentLength()
     {
         var services = new ServiceCollection();
         services.AddHibpRangeCache();
         await using ServiceProvider provider = services.BuildServiceProvider();
         var cacheProvider = provider.GetRequiredService<IFusionCacheProvider>();
+        var cache = cacheProvider.GetCache(HibpRangeCacheOptions.CacheName);
         var inner = new StubHttpMessageHandler((_, _) =>
             new HttpResponseMessage(HttpStatusCode.OK)
             {
@@ -213,14 +214,15 @@ public sealed class CachingHibpPrefixRangeHandlerTests
             InnerHandler = inner
         };
         using var client = new HttpClient(handler);
+        var uri = new Uri("https://example.com/range/ABCDE");
 
-        string body = await SendAsync(
-            client,
-            new Uri("https://example.com/range/ABCDE"),
-            addPadding: false);
-
-        Assert.Equal(AlphaBody, body);
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            SendAsync(client, uri, addPadding: false));
         Assert.Equal(1, inner.CallCount);
+        HibpRangeCacheEntry? entry = await cache.GetOrDefaultAsync<HibpRangeCacheEntry?>(
+            $"{HibpRangeCacheOptions.DefaultKeyPrefix}{uri.AbsoluteUri}|false",
+            defaultValue: null);
+        Assert.Null(entry);
     }
 
     [Fact]

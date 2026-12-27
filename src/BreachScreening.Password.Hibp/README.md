@@ -28,7 +28,7 @@ var result = await screeningService.ScreenAsync(new PasswordScreeningContext(pas
 
 ## Options
 
-- `BaseAddress` (required) — HIBP API base address; must use HTTPS unless `AllowInsecureHttp` is enabled for local testing or a trusted proxy. Redirects and cookies are disabled on the HIBP `HttpClient`.
+- `BaseAddress` (required) — HIBP API base address; must use HTTPS unless `AllowInsecureHttp` is enabled for local testing or a trusted proxy, and must not contain user information (`user:pass@`). Redirects and cookies are disabled on the HIBP `HttpClient`.
 - `UserAgent` — caller identifier sent to HIBP.
 - `HashAlgorithm` — `Sha1` (default) or `Ntlm`.
 - `PrefixLength` — `5` by default; must be 1–5. Larger values are rejected to preserve k-anonymity.

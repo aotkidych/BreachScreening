@@ -62,59 +62,72 @@ internal sealed class PasswordScreeningValidator<TUser> : IPasswordValidator<TUs
             });
         }
 
-        var result = await _screeningService
+        PasswordScreeningResult result = await _screeningService
             .ScreenAsync(new PasswordScreeningContext(password))
             .ConfigureAwait(false);
-        if (result.Status == PasswordScreeningStatus.NotVerified)
+        switch (result.Status)
         {
-            switch (_options.NotVerifiedBehavior)
-            {
-                case PasswordScreeningNotVerifiedBehavior.Reject:
-                    _logger.LogWarning(
-                        "Password screening was not verified ({FailureReason}); rejecting password because the validator is fail-closed.",
-                        result.FailureReason ?? "unknown");
+            case PasswordScreeningStatus.NotBreached:
+                if (_options.NotVerifiedBehavior == PasswordScreeningNotVerifiedBehavior.AllowAndRequireChange)
+                {
+                    _userState!.SetChangeRequired(user, required: false);
+                }
 
-                    return IdentityResult.Failed(new IdentityError
-                    {
-                        Code = "PasswordScreeningUnavailable",
-                        Description = "The password could not be screened because the screening service is unavailable."
-                    });
+                return IdentityResult.Success;
 
-                case PasswordScreeningNotVerifiedBehavior.AllowAndRequireChange:
-                    _userState!.SetChangeRequired(user, required: true);
-                    _logger.LogWarning(
-                        "Password screening was not verified ({FailureReason}); allowing password now and requiring a password change.",
-                        result.FailureReason ?? "unknown");
+            case PasswordScreeningStatus.Breached:
+                _logger.LogInformation(
+                    "Password was rejected because it appeared in a known data breach.");
 
-                    return IdentityResult.Success;
+                return IdentityResult.Failed(new IdentityError
+                {
+                    Code = "PasswordBreached",
+                    Description = "This password has appeared in a known data breach."
+                });
 
-                default:
-                    // NotVerified is treated as fail-open by default; availability policy belongs to the host.
-                    _logger.LogWarning(
-                        "Password screening was not verified ({FailureReason}); allowing password because the validator is fail-open.",
-                        result.FailureReason ?? "unknown");
+            case PasswordScreeningStatus.NotVerified:
+                return ApplyNotVerifiedPolicy(user, result.FailureReason);
 
-                    return IdentityResult.Success;
-            }
+            case PasswordScreeningStatus.NoDecision:
+            default:
+                // IPasswordScreeningService must not return NoDecision or undefined statuses.
+                _logger.LogWarning(
+                    "Password screening returned unsupported status {Status}; treating it as not verified.",
+                    result.Status);
+                return ApplyNotVerifiedPolicy(user, result.FailureReason);
         }
+    }
 
-        if (!result.IsBreached)
+    private IdentityResult ApplyNotVerifiedPolicy(TUser user, string? failureReason)
+    {
+        switch (_options.NotVerifiedBehavior)
         {
-            if (_options.NotVerifiedBehavior == PasswordScreeningNotVerifiedBehavior.AllowAndRequireChange)
-            {
-                _userState!.SetChangeRequired(user, required: false);
-            }
+            case PasswordScreeningNotVerifiedBehavior.Reject:
+                _logger.LogWarning(
+                    "Password screening was not verified ({FailureReason}); rejecting password because the validator is fail-closed.",
+                    failureReason ?? "unknown");
 
-            return IdentityResult.Success;
+                return IdentityResult.Failed(new IdentityError
+                {
+                    Code = "PasswordScreeningUnavailable",
+                    Description = "The password could not be screened because the screening service is unavailable."
+                });
+
+            case PasswordScreeningNotVerifiedBehavior.AllowAndRequireChange:
+                _userState!.SetChangeRequired(user, required: true);
+                _logger.LogWarning(
+                    "Password screening was not verified ({FailureReason}); allowing password now and requiring a password change.",
+                    failureReason ?? "unknown");
+
+                return IdentityResult.Success;
+
+            default:
+                // NotVerified is treated as fail-open by default; availability policy belongs to the host.
+                _logger.LogWarning(
+                    "Password screening was not verified ({FailureReason}); allowing password because the validator is fail-open.",
+                    failureReason ?? "unknown");
+
+                return IdentityResult.Success;
         }
-
-        _logger.LogInformation(
-            "Password was rejected because it appeared in a known data breach.");
-
-        return IdentityResult.Failed(new IdentityError
-        {
-            Code = "PasswordBreached",
-            Description = "This password has appeared in a known data breach."
-        });
     }
 }

@@ -23,19 +23,14 @@ public sealed class ResponseSizeLimitContractTests
     }
 
     [Fact]
-    public void ProviderAndCacheLineLengthLimitsStayInSync()
+    public void ProviderLineLengthLimitIsExpected()
     {
         (Type matcherType, _) = GetTypes();
-        Type responseValidatorType = GetType(
-            typeof(HibpRangeCacheDiagnostics).Assembly,
-            "BreachScreening.Password.Hibp.Cache.Internal.HibpRangeResponseValidator");
 
         int providerMaxLineLength = ReadConstantInt(matcherType, "MaxLineLength");
-        int cacheMaxLineLength = ReadConstantInt(responseValidatorType, "MaxLineLength");
 
+        // The cache validator references HibpRangeSuffixMatcher.MaxLineLength directly.
         Assert.Equal(ExpectedMaxLineLength, providerMaxLineLength);
-        Assert.Equal(ExpectedMaxLineLength, cacheMaxLineLength);
-        Assert.Equal(providerMaxLineLength, cacheMaxLineLength);
     }
 
     private static (Type MatcherType, Type CacheHandlerType) GetTypes()

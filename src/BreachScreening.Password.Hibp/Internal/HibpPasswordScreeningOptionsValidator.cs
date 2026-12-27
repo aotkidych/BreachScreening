@@ -52,6 +52,13 @@ internal sealed class HibpPasswordScreeningOptionsValidator
                 nameof(options));
         }
 
+        if (!string.IsNullOrEmpty(options.BaseAddress.UserInfo))
+        {
+            throw new ArgumentException(
+                "BaseAddress must not contain user information.",
+                nameof(options));
+        }
+
         if (string.IsNullOrWhiteSpace(options.UserAgent))
         {
             throw new ArgumentException("UserAgent must be provided.", nameof(options));

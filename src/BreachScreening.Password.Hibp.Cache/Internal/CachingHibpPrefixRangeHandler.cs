@@ -80,7 +80,8 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
                 return CreateCachedOkResponse(fresh.Body, freshBodyStream);
             }
 
-            // Invalid fresh entry: discard it without trying a stale fallback.
+            // Invalid fresh entry: ignore it without stale fallback. Leave it in place to
+            // avoid racing a concurrent valid write; the next cacheable 200 overwrites it.
         }
         else
         {

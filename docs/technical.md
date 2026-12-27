@@ -61,7 +61,7 @@ flowchart RL
 
 HIBP responses are automatically decompressed (gzip/deflate). The named HIBP `HttpClient` disables automatic redirects and cookies (`AllowAutoRedirect = false`, `UseCookies = false`); redirects are not followed and are reported as `NotVerified` with reason `unavailable`. If replacing the primary HTTP handler, keep decompression enabled, disable redirects, and avoid cookie storage.
 
-`BaseAddress` must use HTTPS. Plain HTTP exposes results to tampering; for local tests or a trusted TLS-terminating proxy, opt in explicitly:
+`BaseAddress` must use HTTPS and must not contain user information (`user:pass@`). Plain HTTP exposes results to tampering; for local tests or a trusted TLS-terminating proxy, opt in explicitly:
 
 ```csharp
 options.BaseAddress = new Uri("http://localhost:8080/");
@@ -225,6 +225,8 @@ Passwords are limited to `PasswordScreeningContext.MaxPasswordLength` (128) char
 ```csharp
 services.AddPasswordScreeningValidator<ApplicationUser>();
 ```
+
+The validator switches explicitly on `PasswordScreeningStatus`: only `NotBreached` is treated as verified success. `NotVerified`, `NoDecision` (which `IPasswordScreeningService` implementations must not return normally), and undefined statuses use the configured not-verified policy; unsupported statuses also log a warning and never clear a required-password-change flag.
 
 `NotVerified` (screening unavailable) is **fail-open** by default. To fail closed:
 
@@ -469,10 +471,10 @@ GET with URI
   +-- not GET / no URI -> bypass
   +-- fresh-only FusionCache read (`AllowStaleOnReadOnly = false`, using the named cache's default entry options)
   |     +-- valid fresh entry -> cached 200 (hit); no HTTP call and no second cache read
-  |     +-- invalid fresh entry -> discard; treat as no cached entry and never use for stale fallback
+  |     +-- invalid fresh entry -> ignore for this request; treat as no cached entry and never use for stale fallback
   |     +-- no entry (absent or stale)
   |           +-- stale-capable FusionCache read (default options, `AllowStaleOnReadOnly = true`)
-  |                 +-- invalid stale entry -> discard (treated as no entry)
+  |                 +-- invalid stale entry -> ignore for this request (treated as no entry)
   +-- no usable cached entry, or a stale cached entry
         +-- has ETag or Last-Modified -> conditional GET; else unconditional GET
         +-- transport HttpRequestException/IOException with cached entry -> stale cached 200, entry untouched
@@ -498,7 +500,7 @@ GET with URI
   |     (AllowStaleOnReadOnly = false, inherits named-cache DefaultEntryOptions)
   |     +-- entry returned -> validate entry:
   |     |     +-- null/empty body, >1 MiB, invalid ETag, bad/truncated/oversized gzip,
-  |     |     |   or no plausible range line -> discard entry; do NOT use for stale fallback
+  |     |     |   or no plausible range line -> ignore entry for this request; do NOT use for stale fallback
   |     |     |   -> continue to HTTP request as uncached (no conditional metadata)
   |     |     +-- valid -> if gzip, decompress once into a pooled RecyclableMemoryStream and
   |     |     |   validate CRC/length/ISIZE and plausible line from it -> Hit
@@ -511,7 +513,7 @@ GET with URI
   +-- READ #2: stale-capable lookup (only after READ #1 misses)
         (default options, AllowStaleOnReadOnly = true)
         +-- entry returned -> validate entry:
-        |     +-- invalid -> discard; treat as uncached (no stale fallback)
+        |     +-- invalid -> ignore for this request; treat as uncached (no stale fallback)
         |     +-- valid -> keep as stale candidate:
         |           - used for conditional request headers
         |           - used for stale fallback on transport failure
@@ -557,7 +559,7 @@ Notes:
 - Fresh and stale are based on FusionCache logical expiry (`Duration`); stale retention until `FailSafeMaxDuration` relies on FusionCache fail-safe entry retention and the named cache's `AllowStaleOnReadOnly = true` default.
 - FusionCache reads check L1 (the dedicated `MemoryCache`) first and consult a configured L2/backplane per FusionCache behavior; `SetAsync` writes through to configured levels. The fresh-only/stale-capable distinction only controls whether an expired entry may be returned by that read-only lookup.
 - The handler only writes on a cacheable `200` response or an unchanged `304` revalidation. It never writes on bypass, malformed responses, cancellation, or race-lost revalidation.
-- Invalid entries are never served and never used as stale fallback; they are treated as missing on that request and replaced by the next cacheable `200` write.
+- Invalid entries are never served and never used as stale fallback; they are treated as missing on that request and replaced by the next cacheable `200` write (or expire). They are not removed unconditionally on read because a concurrent request may already have written a valid replacement; leaving them avoids that race.
 
 `CompressionEnabled` and `CompressionLevel` affect new writes only. Reads detect gzip magic and decompress without allocating a full decompressed `byte[]`; raw, gzip, and mixed-level entries coexist. `NoCompression` stores new writes raw; bodies that do not shrink are stored raw. A `304` preserves the existing body encoding. Changing compression settings does not rewrite existing entries. Gzip entries are decompressed once into a pooled `RecyclableMemoryStream` reused for validation and serving to the matcher (including stale revalidation and fallback paths), preserving rejection of corrupt/truncated cached entries.
 
@@ -671,7 +673,7 @@ Cache reads, revalidation, fallback, and limits:
 - Entries from L1/L2 are validated (non-null, non-empty, ≤1 MiB, valid gzip/CRC/length/ISIZE, plausible line, parseable `ETag`); invalid entries are misses, refetched, and never used for stale fallback. Gzip entries are decompressed once into a pooled stream used for both validation and serving.
 - Fresh entries are served from memory for `Duration`, with or without metadata. Raw entries are served directly; gzip entries are served from the pooled decompressed stream to the matcher.
 - Stale entries with `ETag`/`Last-Modified` use conditional requests; `304` becomes a synthetic `200` with the cached body and re-saves the entry to restart freshness/fail-safe windows only if unchanged (preserving concurrent refresh/eviction). Stale entries without metadata use unconditional GET.
-- Bodies are buffered with a 1 MiB cap enforced while reading (oversized `Content-Length` rejected immediately; compressed bodies capped after decompression); oversized responses are not cached and report `NotVerified` / `Unavailable`. A malformed `200` is returned but not cached.
+- Bodies are buffered with a 1 MiB cap enforced while reading (oversized `Content-Length` rejected immediately; compressed bodies capped after decompression); oversized responses are not cached and report `NotVerified` / `Unavailable`. A body shorter or longer than its declared `Content-Length` is rejected with `InvalidDataException` and never cached. A malformed `200` is returned but not cached.
 - Stale fallback serves the cached body only on transport `HttpRequestException`/`IOException` (including body read after headers), leaving the entry untouched. Timeouts, cancellation, non-success statuses, oversized bodies, invalid data, and resilience rejections are not stale fallback.
 
 ### Cache metrics

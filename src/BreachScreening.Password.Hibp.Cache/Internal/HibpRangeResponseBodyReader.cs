@@ -31,8 +31,8 @@ internal static class HibpRangeResponseBodyReader
                 .ConfigureAwait(false);
             if (read == 0)
             {
-                Array.Resize(ref body, total);
-                return body;
+                throw new InvalidDataException(
+                    "The HIBP range response ended before its declared Content-Length.");
             }
 
             total += read;

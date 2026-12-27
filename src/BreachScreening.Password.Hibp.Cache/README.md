@@ -35,7 +35,7 @@ Registration order relative to `AddHibpPasswordScreening` does not matter. The c
 
 ## Cache behavior
 
-- Entries read from L1/L2 are validated before use (body present and ≤1 MiB, valid gzip, plausible range line, parseable `ETag`); invalid entries are misses and are never served stale or allowed to throw.
+- Entries read from L1/L2 are validated before use (body present and ≤1 MiB, valid gzip, plausible range line, parseable `ETag`); invalid entries are treated as misses for that request, never served stale, and replaced by the next cacheable `200` write (not removed unconditionally, to avoid racing a concurrent valid write).
 - Fresh entries are served from memory for `Duration` without an HTTP request, with or without `ETag` / `Last-Modified`.
 - Stale entries with validators are revalidated with `If-None-Match` / `If-Modified-Since`. A `304 Not Modified` serves the cached body and restarts freshness/fail-safe windows only if the entry is unchanged (a concurrent refresh or eviction is preserved).
 - Stale entries without validators are refetched unconditionally.

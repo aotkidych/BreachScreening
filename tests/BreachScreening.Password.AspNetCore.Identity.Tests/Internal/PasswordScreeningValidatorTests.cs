@@ -380,6 +380,53 @@ public sealed class PasswordScreeningValidatorTests
     }
 
     [Fact]
+    public async Task ValidateAsync_TreatsNoDecisionAsNotVerified_WhenConfiguredRequireChange()
+    {
+        var service = new StubPasswordScreeningService(PasswordScreeningResult.NoDecision);
+        var options = Options.Create(new PasswordScreeningValidatorOptions
+        {
+            NotVerifiedBehavior = PasswordScreeningNotVerifiedBehavior.AllowAndRequireChange
+        });
+        var logger = new RecordingLogger<PasswordScreeningValidator<TestUser>>();
+        var user = new TestUser();
+        var validator = new PasswordScreeningValidator<TestUser>(
+            service,
+            options,
+            logger,
+            new TestUserState());
+
+        IdentityResult result = await validator.ValidateAsync(null!, user, "password");
+
+        Assert.True(result.Succeeded);
+        Assert.True(user.MustChangePassword);
+        Assert.Contains(
+            logger.Entries,
+            entry => entry.Level == LogLevel.Warning
+                && entry.Message.Contains("NoDecision", StringComparison.Ordinal));
+        Assert.Contains(
+            logger.Entries,
+            entry => entry.Level == LogLevel.Warning
+                && entry.Message.Contains("requiring a password change", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ValidateAsync_RejectsPassword_WhenNoDecisionAndConfiguredFailClosed()
+    {
+        var service = new StubPasswordScreeningService(PasswordScreeningResult.NoDecision);
+        var options = Options.Create(new PasswordScreeningValidatorOptions
+        {
+            NotVerifiedBehavior = PasswordScreeningNotVerifiedBehavior.Reject
+        });
+        var validator = new PasswordScreeningValidator<TestUser>(service, options);
+
+        IdentityResult result = await validator.ValidateAsync(null!, new TestUser(), "password");
+
+        Assert.False(result.Succeeded);
+        IdentityError error = Assert.Single(result.Errors);
+        Assert.Equal("PasswordScreeningUnavailable", error.Code);
+    }
+
+    [Fact]
     public async Task ValidateAsync_SuppressesInformationLog_WhenLoggerMinimumLevelIsWarning()
     {
         var service = new StubPasswordScreeningService(PasswordScreeningResult.Breached(1));

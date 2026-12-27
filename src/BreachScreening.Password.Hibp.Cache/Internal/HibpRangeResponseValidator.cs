@@ -8,9 +8,6 @@ namespace BreachScreening.Password.Hibp.Cache.Internal;
 /// </summary>
 internal static class HibpRangeResponseValidator
 {
-    // Keep in sync with HibpRangeSuffixMatcher.MaxLineLength in the Hibp package.
-    internal const int MaxLineLength = 128;
-
     internal static bool IsCacheableBody(ReadOnlySpan<byte> body, int expectedSuffixLength)
     {
         if (expectedSuffixLength <= 0)
@@ -42,7 +39,7 @@ internal static class HibpRangeResponseValidator
         }
 
         Span<byte> chunk = stackalloc byte[4096];
-        Span<byte> lineBuffer = stackalloc byte[MaxLineLength + 1];
+        Span<byte> lineBuffer = stackalloc byte[HibpRangeSuffixMatcher.MaxLineLength + 1];
         int lineLength = 0;
         int totalBytes = 0;
         var foundValidEntry = false;
@@ -67,7 +64,7 @@ internal static class HibpRangeResponseValidator
                 if (LineBreak.IsLineBreak(value))
                 {
                     if (lineLength > 0
-                        && lineLength <= MaxLineLength
+                        && lineLength <= HibpRangeSuffixMatcher.MaxLineLength
                         && IsPlausibleRangeLine(
                             lineBuffer[..lineLength],
                             expectedSuffixLength))
@@ -87,7 +84,7 @@ internal static class HibpRangeResponseValidator
             }
         }
 
-        if (!foundValidEntry && lineLength > 0 && lineLength <= MaxLineLength)
+        if (!foundValidEntry && lineLength > 0 && lineLength <= HibpRangeSuffixMatcher.MaxLineLength)
         {
             foundValidEntry = IsPlausibleRangeLine(
                 lineBuffer[..lineLength],
@@ -125,10 +122,10 @@ internal static class HibpRangeResponseValidator
     }
 
     private static bool CanAppendToLineBuffer(int lineLength) =>
-        lineLength <= MaxLineLength;
+        lineLength <= HibpRangeSuffixMatcher.MaxLineLength;
 
     private static bool HasValidLineLength(ReadOnlySpan<byte> line) =>
-        !line.IsEmpty && line.Length <= MaxLineLength;
+        !line.IsEmpty && line.Length <= HibpRangeSuffixMatcher.MaxLineLength;
 
     private static bool IsAsciiHexDigit(byte value) =>
         value is >= (byte)'0' and <= (byte)'9'

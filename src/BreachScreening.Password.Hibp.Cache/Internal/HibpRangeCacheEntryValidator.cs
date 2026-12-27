@@ -1,4 +1,5 @@
 using System.Net.Http.Headers;
+using BreachScreening.Password.Hibp.Internal.PasswordHashing;
 using Microsoft.Extensions.Logging;
 using Microsoft.IO;
 
@@ -108,11 +109,11 @@ internal static class HibpRangeCacheEntryValidator
         int hashHexLength;
         if (requestUri.Query.Length == 0)
         {
-            hashHexLength = 40;
+            hashHexLength = Sha1PasswordHasher.HashHexLength;
         }
         else if (string.Equals(requestUri.Query, "?mode=ntlm", StringComparison.OrdinalIgnoreCase))
         {
-            hashHexLength = 32;
+            hashHexLength = NtlmPasswordHasher.HashHexLength;
         }
         else
         {
