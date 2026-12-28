@@ -14,11 +14,11 @@ internal sealed class MetricsCapture : IDisposable
 
     public List<(string Name, double Value, IReadOnlyDictionary<string, object?> Tags)> DoubleMeasurements { get; } = [];
 
-    public MetricsCapture()
+    public MetricsCapture(string meterName = HibpPasswordScreeningDiagnostics.MeterName)
     {
         _listener.InstrumentPublished = (instrument, listener) =>
         {
-            if (instrument.Meter.Name == HibpPasswordScreeningDiagnostics.MeterName)
+            if (instrument.Meter.Name == meterName)
             {
                 lock (_gate)
                 {

@@ -33,6 +33,7 @@ The provider uses `PasswordScreeningProviderOrders.First`, so the composite alwa
 - **Miss:** returns `NoDecision`; the next provider runs.
 - Exact UTF-8, case-sensitive match without trimming or normalization; temporary password bytes are zeroed after hashing.
 - Other providers keep their relative order; ties break by registration order.
+- Emits `blacklist_password_screening.requests` on the `BreachScreening.Password.Blacklist` meter with an `outcome` tag (`breached` or `no_decision`); metrics are recorded only when the meter is subscribed.
 
 `AdditionalPasswords` adds extra plaintext passwords alongside the embedded list. Supply plaintext text passwords (e.g. from open-source wordlists); do not pre-hash them or pass HIBP-style `hash:count` lines — the provider validates and hashes them locally with XxHash128.
 

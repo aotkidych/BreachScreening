@@ -7,8 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-preview.7] - 2026-12-28
+
+### Added
+
+- Added composite screening metrics on the `BreachScreening.Password` meter (`password_screening.requests`, tagged with the final `outcome`: `breached`, `not_breached`, or `not_verified`) and blacklist provider metrics on the `BreachScreening.Password.Blacklist` meter (`blacklist_password_screening.requests`, tagged with `outcome`: `breached` or `no_decision`); meter names are exposed via `PasswordScreeningDiagnostics` and `BlacklistPasswordScreeningDiagnostics`, and metrics are recorded only when subscribed.
+- Added unit and cross-package integration tests covering composite/blacklist metrics, multi-provider fallbacks, and short-circuit behavior.
+
 ### Changed
 
+- Extracted HIBP range response creation for cached and upstream bodies into `HibpRangeResponseFactory`.
 - Refactored HIBP range response parsing to use shared `LineBreak` helpers and an extracted internal `SuffixMatchState`, replacing scattered `ref` parameters with encapsulated per-request state; added unit tests for line-break helpers and parser state.
 - HIBP range cache streaming validation now uses stack-allocated read/line buffers.
 - Refactored HIBP range cache internals by extracting cached-entry validation, response-body reading, and pooled stream ownership transfer into `HibpRangeCacheEntryValidator`, `HibpRangeResponseBodyReader`, and `RecyclableStreamLease`; removed the dead streaming-validation branch and redundant Content-Length overflow flag.
@@ -101,7 +109,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - MVC Identity sample, unit/integration/contract/property tests, Trim/AOT analysis, MinVer versioning, and package smoke checks.
 - CI workflows for build/test/packaging, vulnerability scanning, Semgrep, live HIBP tests, and mutation testing.
 
-[Unreleased]: https://github.com/aotkidych/BreachScreening/compare/v1.0.0-preview.6...HEAD
+[Unreleased]: https://github.com/aotkidych/BreachScreening/compare/v1.0.0-preview.7...HEAD
+[1.0.0-preview.7]: https://github.com/aotkidych/BreachScreening/compare/v1.0.0-preview.6...v1.0.0-preview.7
 [1.0.0-preview.6]: https://github.com/aotkidych/BreachScreening/compare/v1.0.0-preview.5...v1.0.0-preview.6
 [1.0.0-preview.5]: https://github.com/aotkidych/BreachScreening/compare/v1.0.0-preview.4...v1.0.0-preview.5
 [1.0.0-preview.4]: https://github.com/aotkidych/BreachScreening/compare/v1.0.0-preview.3...v1.0.0-preview.4

@@ -15,26 +15,37 @@ internal sealed class BlacklistPasswordScreeningProvider : IPasswordScreeningPro
         Task.FromResult(PasswordScreeningResult.NoDecision);
 
     private readonly FrozenSet<UInt128> _hashes;
+    private readonly BlacklistPasswordScreeningMetrics? _metrics;
 
     public int Order => PasswordScreeningProviderOrders.First;
 
     internal BlacklistPasswordScreeningProvider()
-        : this(new BlacklistPasswordScreeningOptions())
+        : this(new BlacklistPasswordScreeningOptions(), metrics: null)
     {
     }
 
     public BlacklistPasswordScreeningProvider(IOptions<BlacklistPasswordScreeningOptions> options)
-        : this(GetOptions(options))
+        : this(GetOptions(options), metrics: null)
     {
     }
 
-    private BlacklistPasswordScreeningProvider(BlacklistPasswordScreeningOptions options)
+    public BlacklistPasswordScreeningProvider(
+        IOptions<BlacklistPasswordScreeningOptions> options,
+        BlacklistPasswordScreeningMetrics? metrics)
+        : this(GetOptions(options), metrics)
+    {
+    }
+
+    private BlacklistPasswordScreeningProvider(
+        BlacklistPasswordScreeningOptions options,
+        BlacklistPasswordScreeningMetrics? metrics)
     {
         BlacklistPasswordScreeningOptionsValidator.Validate(options);
         string[] passwords = options.AdditionalPasswords
             .Where(static password => password.Length > 0)
             .ToArray();
         _hashes = BlacklistPasswordHashBuilder.Create(passwords);
+        _metrics = metrics;
     }
 
     private static BlacklistPasswordScreeningOptions GetOptions(
@@ -51,8 +62,8 @@ internal sealed class BlacklistPasswordScreeningProvider : IPasswordScreeningPro
         ArgumentNullException.ThrowIfNull(context);
         cancellationToken.ThrowIfCancellationRequested();
 
-        return _hashes.Contains(BlacklistPasswordHashBuilder.ComputeHash(context.Password))
-            ? BreachedTask
-            : NoDecisionTask;
+        bool breached = _hashes.Contains(BlacklistPasswordHashBuilder.ComputeHash(context.Password));
+        _metrics?.Record(breached);
+        return breached ? BreachedTask : NoDecisionTask;
     }
 }

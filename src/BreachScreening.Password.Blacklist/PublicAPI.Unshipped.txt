@@ -1,4 +1,6 @@
 #nullable enable
+BreachScreening.Password.Blacklist.BlacklistPasswordScreeningDiagnostics
+const BreachScreening.Password.Blacklist.BlacklistPasswordScreeningDiagnostics.MeterName = "BreachScreening.Password.Blacklist" -> string!
 BreachScreening.Password.Blacklist.BlacklistPasswordScreeningOptions
 const BreachScreening.Password.Blacklist.BlacklistPasswordScreeningOptions.MaxAdditionalPasswords = 1000000 -> int
 BreachScreening.Password.Blacklist.BlacklistPasswordScreeningOptions.BlacklistPasswordScreeningOptions() -> void

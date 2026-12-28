@@ -11,14 +11,18 @@ namespace BreachScreening.Password.Internal;
 internal sealed class CompositePasswordScreeningService : IPasswordScreeningService
 {
     private readonly IPasswordScreeningProvider[] _providers;
+    private readonly PasswordScreeningMetrics? _metrics;
 
     /// <summary>
     /// Creates the composite service.
     /// </summary>
     /// <param name="providers">Providers to invoke in order.</param>
+    /// <param name="metrics">Optional composite metrics recorder.</param>
     /// <exception cref="ArgumentNullException"><paramref name="providers"/> is null.</exception>
     /// <exception cref="ArgumentException"><paramref name="providers"/> is empty or contains null.</exception>
-    public CompositePasswordScreeningService(IEnumerable<IPasswordScreeningProvider> providers)
+    public CompositePasswordScreeningService(
+        IEnumerable<IPasswordScreeningProvider> providers,
+        PasswordScreeningMetrics? metrics = null)
     {
         ArgumentNullException.ThrowIfNull(providers);
 
@@ -40,6 +44,7 @@ internal sealed class CompositePasswordScreeningService : IPasswordScreeningServ
         _providers = registeredProviders
             .OrderBy(static provider => provider.Order)
             .ToArray();
+        _metrics = metrics;
     }
 
     /// <inheritdoc />
@@ -51,6 +56,7 @@ internal sealed class CompositePasswordScreeningService : IPasswordScreeningServ
         cancellationToken.ThrowIfCancellationRequested();
 
         PasswordScreeningResult? firstNotVerified = null;
+        PasswordScreeningResult? finalResult = null;
         foreach (IPasswordScreeningProvider provider in _providers)
         {
             PasswordScreeningResult result = await provider
@@ -65,20 +71,29 @@ internal sealed class CompositePasswordScreeningService : IPasswordScreeningServ
             switch (result.Status)
             {
                 case PasswordScreeningStatus.Breached:
-                    return result;
+                    finalResult = result;
+                    break;
                 case PasswordScreeningStatus.NotVerified:
                     firstNotVerified ??= result;
                     break;
                 case PasswordScreeningStatus.NoDecision:
                     break;
                 case PasswordScreeningStatus.NotBreached:
-                    return result;
+                    finalResult = result;
+                    break;
                 default:
                     throw new InvalidOperationException(
                         $"Password screening provider returned unsupported status '{result.Status}'.");
             }
+
+            if (finalResult is not null)
+            {
+                break;
+            }
         }
 
-        return firstNotVerified ?? PasswordScreeningResult.NotBreached;
+        finalResult ??= firstNotVerified ?? PasswordScreeningResult.NotBreached;
+        _metrics?.Record(finalResult);
+        return finalResult;
     }
 }

@@ -19,6 +19,7 @@ public static class PasswordScreeningServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
 
+        services.TryAddSingleton<PasswordScreeningMetrics>();
         services.TryAddTransient<IPasswordScreeningService, CompositePasswordScreeningService>();
         return services;
     }

@@ -61,6 +61,7 @@ public static class BlacklistPasswordScreeningServiceCollectionExtensions
                 IValidateOptions<BlacklistPasswordScreeningOptions>,
                 BlacklistPasswordScreeningOptionsValidator>());
 
+        services.TryAddSingleton<BlacklistPasswordScreeningMetrics>();
         services.TryAddEnumerable(
             ServiceDescriptor.Singleton<
                 IPasswordScreeningProvider,

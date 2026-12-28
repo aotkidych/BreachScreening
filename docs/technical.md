@@ -264,6 +264,16 @@ With `AllowAndRequireChange`, `NotVerified` calls `SetChangeRequired(user, true)
 
 ## Metrics
 
+The composite service emits metrics on `PasswordScreeningDiagnostics.MeterName` (`BreachScreening.Password`). Metrics are collected only when the meter is subscribed:
+
+- `password_screening.requests` — counter, tags `outcome` (`breached`, `not_breached`, `not_verified`)
+
+This records the final composite outcome across all providers, including blacklist short-circuits and cache hits. Provider-specific latency and failure details remain on the provider meters below.
+
+The blacklist provider emits metrics on `BlacklistPasswordScreeningDiagnostics.MeterName` (`BreachScreening.Password.Blacklist`):
+
+- `blacklist_password_screening.requests` — counter, tags `outcome` (`breached`, `no_decision`)
+
 The HIBP provider emits metrics on `HibpPasswordScreeningDiagnostics.MeterName` (`BreachScreening.Password.Hibp`). Metrics are collected only when the meter is subscribed; when instruments are not enabled, recording paths skip tag construction and metric updates:
 
 - `hibp_password_screening.requests` — counter, tags `algorithm`, `outcome`
@@ -275,10 +285,12 @@ These are provider-level metrics. If a fallback resolves a HIBP `NotVerified` to
 The cache package emits on its own meter (`BreachScreening.Password.Hibp.Cache`); subscribe separately (see [Cache metrics](#cache-metrics)).
 
 ```csharp
+using BreachScreening.Password;
 using BreachScreening.Password.Hibp;
 
 builder.Services.AddOpenTelemetry()
     .WithMetrics(metrics => metrics
+        .AddMeter(PasswordScreeningDiagnostics.MeterName)
         .AddMeter(HibpPasswordScreeningDiagnostics.MeterName)
         .AddOtlpExporter());
 ```

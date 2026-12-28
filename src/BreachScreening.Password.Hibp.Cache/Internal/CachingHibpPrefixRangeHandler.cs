@@ -77,7 +77,7 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
                 out RecyclableMemoryStream? freshBodyStream))
             {
                 _metrics?.Record(HibpRangeCacheOutcome.Hit, freshBodyLength);
-                return CreateCachedOkResponse(fresh.Body, freshBodyStream);
+                return HibpRangeResponseFactory.CreateFromStoredBody(fresh.Body, freshBodyStream);
             }
 
             // Invalid fresh entry: ignore it without stale fallback. Leave it in place to
@@ -136,11 +136,13 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
         {
             // HIBP unreachable with a cached body: serve stale and leave the entry untouched
             // so the next request still fetches or revalidates.
-            return ServeStaleResponse(
+            _logger?.LogWarning(
+                ex,
+                "HIBP range request failed; serving the stale cached response.");
+            _metrics?.Record(HibpRangeCacheOutcome.Stale, cachedBodyLength);
+            return HibpRangeResponseFactory.CreateFromStoredBody(
                 cached!.Body,
-                cachedBodyLease?.Take(),
-                cachedBodyLength,
-                ex);
+                cachedBodyLease?.Take());
         }
 
         if (response.StatusCode == HttpStatusCode.NotModified)
@@ -174,7 +176,7 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
             }
 
             _metrics?.Record(HibpRangeCacheOutcome.Revalidated, cachedBodyLength);
-            return CreateCachedOkResponse(cached.Body, cachedBodyLease?.Take());
+            return HibpRangeResponseFactory.CreateFromStoredBody(cached.Body, cachedBodyLease?.Take());
         }
 
         if (response.StatusCode != HttpStatusCode.OK)
@@ -218,11 +220,13 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
                 && ex is HttpRequestException or IOException)
             {
                 // Transport failed after headers (e.g. body-read reset): serve the retained cached body.
-                return ServeStaleResponse(
+                _logger?.LogWarning(
+                    ex,
+                    "HIBP range request failed; serving the stale cached response.");
+                _metrics?.Record(HibpRangeCacheOutcome.Stale, cachedBodyLength);
+                return HibpRangeResponseFactory.CreateFromStoredBody(
                     cached!.Body,
-                    cachedBodyLease?.Take(),
-                    cachedBodyLength,
-                    ex);
+                    cachedBodyLease?.Take());
             }
 
             // Cache only valid range bodies; empty/malformed bodies must not replay as cached responses.
@@ -232,10 +236,8 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
                 || !HibpRangeResponseValidator.IsCacheableBody(body, expectedSuffixLength))
             {
                 _metrics?.Record(HibpRangeCacheOutcome.Bypass);
-                return new HttpResponseMessage(HttpStatusCode.OK)
-                {
-                    Content = new ByteArrayContent(body)
-                };
+
+                return HibpRangeResponseFactory.CreateFromUpstreamBody(body);
             }
 
             byte[] storedBody = HibpRangeCacheCompression.Compress(
@@ -258,53 +260,12 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
                 ? HibpRangeCacheOutcome.Miss
                 : HibpRangeCacheOutcome.Refreshed);
 
-            return new(HttpStatusCode.OK)
-            {
-                Content = new ByteArrayContent(body)
-            };
+            return HibpRangeResponseFactory.CreateFromUpstreamBody(body);
         }
         finally
         {
             response.Dispose();
         }
-    }
-
-    private HttpResponseMessage ServeStaleResponse(
-        byte[] storedBody,
-        RecyclableMemoryStream? decompressedBody,
-        int decompressedLength,
-        Exception exception)
-    {
-        _logger?.LogWarning(
-            exception,
-            "HIBP range request failed; serving the stale cached response.");
-
-        _metrics?.Record(HibpRangeCacheOutcome.Stale, decompressedLength);
-        return CreateCachedOkResponse(storedBody, decompressedBody);
-    }
-
-    private static HttpResponseMessage CreateCachedOkResponse(
-        byte[] storedBody,
-        RecyclableMemoryStream? decompressedBody = null)
-    {
-        HttpContent content;
-        if (decompressedBody is not null)
-        {
-            content = new StreamContent(decompressedBody);
-        }
-        else if (HibpRangeCacheCompression.IsCompressed(storedBody))
-        {
-            content = new StreamContent(HibpRangeCacheCompression.OpenGZipDecompressedStream(storedBody));
-        }
-        else
-        {
-            content = new ByteArrayContent(storedBody);
-        }
-
-        return new(HttpStatusCode.OK)
-        {
-            Content = content
-        };
     }
 
     private static string GetAddPaddingValue(HttpRequestMessage request) =>

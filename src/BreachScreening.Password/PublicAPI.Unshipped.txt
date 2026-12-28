@@ -1,6 +1,8 @@
 #nullable enable
 BreachScreening.Password.IPasswordScreeningProvider
 BreachScreening.Password.IPasswordScreeningProvider.Order.get -> int
+BreachScreening.Password.PasswordScreeningDiagnostics
+const BreachScreening.Password.PasswordScreeningDiagnostics.MeterName = "BreachScreening.Password" -> string!
 BreachScreening.Password.PasswordScreeningProviderOrders
 const BreachScreening.Password.PasswordScreeningProviderOrders.Default = 0 -> int
 const BreachScreening.Password.PasswordScreeningProviderOrders.First = -2147483648 -> int
