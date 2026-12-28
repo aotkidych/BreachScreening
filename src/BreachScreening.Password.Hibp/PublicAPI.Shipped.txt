@@ -44,3 +44,5 @@ const BreachScreening.Password.Hibp.HibpPasswordScreeningDiagnostics.HttpClientN
 const BreachScreening.Password.Hibp.HibpPasswordScreeningDiagnostics.MeterName = "BreachScreening.Password.Hibp" -> string!
 const BreachScreening.Password.Hibp.HibpPasswordScreeningServiceCollectionExtensions.HttpClientName = "BreachScreening.Password.Hibp" -> string!
 static BreachScreening.Password.Hibp.HibpPasswordScreeningServiceCollectionExtensions.AddHibpPasswordScreening(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<BreachScreening.Password.Hibp.HibpPasswordScreeningOptions!>! configureOptions) -> Microsoft.Extensions.DependencyInjection.IHttpClientBuilder!
+BreachScreening.Password.Hibp.HibpPasswordScreeningOptions.ExceptionFailureReasonMapper.get -> System.Func<System.Exception!, string?>?
+BreachScreening.Password.Hibp.HibpPasswordScreeningOptions.ExceptionFailureReasonMapper.set -> void

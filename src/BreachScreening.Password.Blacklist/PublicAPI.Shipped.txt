@@ -1,1 +1,11 @@
 #nullable enable
+BreachScreening.Password.Blacklist.BlacklistPasswordScreeningDiagnostics
+const BreachScreening.Password.Blacklist.BlacklistPasswordScreeningDiagnostics.MeterName = "BreachScreening.Password.Blacklist" -> string!
+BreachScreening.Password.Blacklist.BlacklistPasswordScreeningOptions
+const BreachScreening.Password.Blacklist.BlacklistPasswordScreeningOptions.MaxAdditionalPasswords = 1000000 -> int
+BreachScreening.Password.Blacklist.BlacklistPasswordScreeningOptions.BlacklistPasswordScreeningOptions() -> void
+BreachScreening.Password.Blacklist.BlacklistPasswordScreeningOptions.AdditionalPasswords.get -> System.Collections.Generic.ICollection<string!>!
+BreachScreening.Password.Blacklist.BlacklistPasswordScreeningOptions.AdditionalPasswords.set -> void
+BreachScreening.Password.Blacklist.BlacklistPasswordScreeningServiceCollectionExtensions
+static BreachScreening.Password.Blacklist.BlacklistPasswordScreeningServiceCollectionExtensions.AddBlacklistPasswordScreening(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static BreachScreening.Password.Blacklist.BlacklistPasswordScreeningServiceCollectionExtensions.AddBlacklistPasswordScreening(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<BreachScreening.Password.Blacklist.BlacklistPasswordScreeningOptions!>! configureOptions) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!

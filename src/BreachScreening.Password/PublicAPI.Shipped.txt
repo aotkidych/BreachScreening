@@ -23,3 +23,15 @@ override BreachScreening.Password.PasswordScreeningContext.ToString() -> string!
 static BreachScreening.Password.PasswordScreeningResult.Breached(int occurrences) -> BreachScreening.Password.PasswordScreeningResult!
 static BreachScreening.Password.PasswordScreeningResult.NotBreached.get -> BreachScreening.Password.PasswordScreeningResult!
 static BreachScreening.Password.PasswordScreeningResult.NotVerified(string! failureReason) -> BreachScreening.Password.PasswordScreeningResult!
+BreachScreening.Password.IPasswordScreeningProvider
+BreachScreening.Password.IPasswordScreeningProvider.Order.get -> int
+BreachScreening.Password.PasswordScreeningDiagnostics
+const BreachScreening.Password.PasswordScreeningDiagnostics.MeterName = "BreachScreening.Password" -> string!
+BreachScreening.Password.PasswordScreeningProviderOrders
+const BreachScreening.Password.PasswordScreeningProviderOrders.Default = 0 -> int
+const BreachScreening.Password.PasswordScreeningProviderOrders.First = -2147483648 -> int
+const BreachScreening.Password.PasswordScreeningProviderOrders.Last = 2147483647 -> int
+BreachScreening.Password.PasswordScreeningServiceCollectionExtensions
+static BreachScreening.Password.PasswordScreeningResult.NoDecision.get -> BreachScreening.Password.PasswordScreeningResult!
+BreachScreening.Password.PasswordScreeningStatus.NoDecision = 3 -> BreachScreening.Password.PasswordScreeningStatus
+static BreachScreening.Password.PasswordScreeningServiceCollectionExtensions.AddPasswordScreening(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!

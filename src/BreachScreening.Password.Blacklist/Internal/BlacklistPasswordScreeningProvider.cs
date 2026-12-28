@@ -63,7 +63,9 @@ internal sealed class BlacklistPasswordScreeningProvider : IPasswordScreeningPro
         cancellationToken.ThrowIfCancellationRequested();
 
         bool breached = _hashes.Contains(BlacklistPasswordHashBuilder.ComputeHash(context.Password));
+
         _metrics?.Record(breached);
+
         return breached ? BreachedTask : NoDecisionTask;
     }
 }

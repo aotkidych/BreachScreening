@@ -26,3 +26,7 @@ const BreachScreening.Password.Hibp.Cache.HibpRangeCacheOptions.MaxAllowedEntrie
 const BreachScreening.Password.Hibp.Cache.HibpRangeCacheOptions.SectionName = "Hibp:RangeCache" -> string!
 static BreachScreening.Password.Hibp.Cache.HibpRangeCacheServiceCollectionExtensions.AddHibpRangeCache(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<BreachScreening.Password.Hibp.Cache.HibpRangeCacheOptions!>? configureOptions = null) -> ZiggyCreatures.Caching.Fusion.IFusionCacheBuilder!
 static readonly BreachScreening.Password.Hibp.Cache.HibpRangeCacheOptions.MaxAllowedDuration -> System.TimeSpan
+BreachScreening.Password.Hibp.Cache.HibpRangeCacheOptions.CompressionEnabled.get -> bool
+BreachScreening.Password.Hibp.Cache.HibpRangeCacheOptions.CompressionEnabled.set -> void
+BreachScreening.Password.Hibp.Cache.HibpRangeCacheOptions.CompressionLevel.get -> System.IO.Compression.CompressionLevel
+BreachScreening.Password.Hibp.Cache.HibpRangeCacheOptions.CompressionLevel.set -> void

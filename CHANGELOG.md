@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-rc.1] - 2026-12-29
+
+### Changed
+
+- API freeze for 1.0.0: promoted the public API baseline entries to `PublicAPI.Shipped.txt`; no runtime behavior changes since `1.0.0-preview.7`.
+
 ## [1.0.0-preview.7] - 2026-12-28
 
 ### Added
@@ -110,7 +116,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - MVC Identity sample, unit/integration/contract/property tests, Trim/AOT analysis, MinVer versioning, and package smoke checks.
 - CI workflows for build/test/packaging, vulnerability scanning, Semgrep, live HIBP tests, and mutation testing.
 
-[Unreleased]: https://github.com/aotkidych/BreachScreening/compare/v1.0.0-preview.7...HEAD
+[Unreleased]: https://github.com/aotkidych/BreachScreening/compare/v1.0.0-rc.1...HEAD
+[1.0.0-rc.1]: https://github.com/aotkidych/BreachScreening/compare/v1.0.0-preview.7...v1.0.0-rc.1
 [1.0.0-preview.7]: https://github.com/aotkidych/BreachScreening/compare/v1.0.0-preview.6...v1.0.0-preview.7
 [1.0.0-preview.6]: https://github.com/aotkidych/BreachScreening/compare/v1.0.0-preview.5...v1.0.0-preview.6
 [1.0.0-preview.5]: https://github.com/aotkidych/BreachScreening/compare/v1.0.0-preview.4...v1.0.0-preview.5
