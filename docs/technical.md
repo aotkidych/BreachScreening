@@ -13,6 +13,8 @@ The HIBP provider uses the [Have I Been Pwned Pwned Passwords API](https://havei
   - [Common-password blacklist pre-check](#common-password-blacklist-pre-check)
 - [ASP.NET Core Identity integration](#aspnet-core-identity-integration)
 - [Metrics](#metrics)
+  - [Composition metrics](#composition-metrics)
+  - [Provider metrics](#provider-metrics)
   - [HTTP client metrics](#http-client-metrics)
 - [Logging](#logging)
 - [HTTP resilience](#http-resilience)
@@ -264,36 +266,53 @@ With `AllowAndRequireChange`, `NotVerified` calls `SetChangeRequired(user, true)
 
 ## Metrics
 
-The composite service emits metrics on `PasswordScreeningDiagnostics.MeterName` (`BreachScreening.Password`). Metrics are collected only when the meter is subscribed:
+The library emits `System.Diagnostics.Metrics` measurements on separate meters for composition, each provider, and the cache. Metrics are collected only when the corresponding meter is subscribed; when instruments are not enabled, recording paths skip tag construction and metric updates.
+
+### Composition metrics
+
+The composite service registered by `AddPasswordScreening()` (also called by `AddBlacklistPasswordScreening()` and `AddHibpPasswordScreening()`) emits on `PasswordScreeningDiagnostics.MeterName` (`BreachScreening.Password`):
 
 - `password_screening.requests` — counter, tags `outcome` (`breached`, `not_breached`, `not_verified`)
 
-This records the final composite outcome across all providers, including blacklist short-circuits and cache hits. Provider-specific latency and failure details remain on the provider meters below.
+One measurement is recorded per completed `ScreenAsync` call for the final result returned by the composite. Outcomes reflect provider ordering, short-circuits, and fallback: an intermediate `NotVerified` overridden by a later `Breached`/`NotBreached` records only the final outcome, and all-`NoDecision` requests record `not_breached`. `NoDecision` is internal composition only and is never a composite metric tag. Canceled or throwing requests do not record a metric.
 
-The blacklist provider emits metrics on `BlacklistPasswordScreeningDiagnostics.MeterName` (`BreachScreening.Password.Blacklist`):
+### Provider metrics
+
+The blacklist provider emits on `BlacklistPasswordScreeningDiagnostics.MeterName` (`BreachScreening.Password.Blacklist`):
 
 - `blacklist_password_screening.requests` — counter, tags `outcome` (`breached`, `no_decision`)
 
-The HIBP provider emits metrics on `HibpPasswordScreeningDiagnostics.MeterName` (`BreachScreening.Password.Hibp`). Metrics are collected only when the meter is subscribed; when instruments are not enabled, recording paths skip tag construction and metric updates:
+It records once per provider invocation. A blacklist hit returns `Breached` and short-circuits later providers, so skipped HIBP/cache work emits no metrics.
+
+The HIBP provider emits on `HibpPasswordScreeningDiagnostics.MeterName` (`BreachScreening.Password.Hibp`):
 
 - `hibp_password_screening.requests` — counter, tags `algorithm`, `outcome`
 - `hibp_password_screening.duration` — histogram (seconds), tags `algorithm`, `outcome`
 - `hibp_password_screening.not_verified` — counter, tags `algorithm`, `reason` (`timeout`, `unavailable`, `invalid_response`, `rate_limited`, `unknown`, or `other`)
 
-These are provider-level metrics. If a fallback resolves a HIBP `NotVerified` to `Breached`/`NotBreached`, HIBP's `not_verified` still increments while the composite outcome differs.
+Composite and provider metrics are independent. For example:
+
+- A blacklist hit records `blacklist_password_screening.requests` (`breached`) and `password_screening.requests` (`breached`), with no HIBP metric.
+- A blacklist miss followed by HIBP records blacklist `no_decision`, the HIBP provider measurements, and one composite outcome.
+- If a fallback resolves a HIBP `NotVerified` to `Breached`/`NotBreached`, HIBP's `not_verified` still increments while `password_screening.requests` records the final composite outcome.
+- Cache hits still record composite and HIBP provider outcomes; cache-specific behavior is measured separately on the cache meter.
 
 The cache package emits on its own meter (`BreachScreening.Password.Hibp.Cache`); subscribe separately (see [Cache metrics](#cache-metrics)).
 
 ```csharp
 using BreachScreening.Password;
+using BreachScreening.Password.Blacklist;
 using BreachScreening.Password.Hibp;
 
 builder.Services.AddOpenTelemetry()
     .WithMetrics(metrics => metrics
         .AddMeter(PasswordScreeningDiagnostics.MeterName)
+        .AddMeter(BlacklistPasswordScreeningDiagnostics.MeterName)
         .AddMeter(HibpPasswordScreeningDiagnostics.MeterName)
         .AddOtlpExporter());
 ```
+
+Add `HibpRangeCacheDiagnostics.MeterName` when using the cache package (see [Cache metrics](#cache-metrics)).
 
 ### HTTP client metrics
 

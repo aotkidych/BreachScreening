@@ -38,6 +38,8 @@ if (!string.IsNullOrWhiteSpace(otlpEndpoint))
             })
         .WithMetrics(metrics => metrics
             .AddMeter(
+                PasswordScreeningDiagnostics.MeterName,
+                BlacklistPasswordScreeningDiagnostics.MeterName,
                 HibpPasswordScreeningDiagnostics.MeterName,
                 HibpRangeCacheDiagnostics.MeterName,
                 // Built-in HttpClient metrics; HIBP requests carry http.client.name.

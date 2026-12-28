@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- MVC sample now subscribes to the composite and blacklist meters in OpenTelemetry and documents their metrics.
 - Extracted HIBP range response creation for cached and upstream bodies into `HibpRangeResponseFactory`.
 - Refactored HIBP range response parsing to use shared `LineBreak` helpers and an extracted internal `SuffixMatchState`, replacing scattered `ref` parameters with encapsulated per-request state; added unit tests for line-break helpers and parser state.
 - HIBP range cache streaming validation now uses stack-allocated read/line buffers.

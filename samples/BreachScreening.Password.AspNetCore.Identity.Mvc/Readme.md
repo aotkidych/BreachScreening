@@ -100,6 +100,10 @@ Intentional shortcuts to replace before adapting to production:
 When `Otel:CollectorEndpoint` is set, the sample exports logs and metrics to the collector:
 
 - Logs from `ILogger`, including BreachScreening library logs filtered by `Logging`.
+- Composite screening metrics (`PasswordScreeningDiagnostics.MeterName` = `BreachScreening.Password`):
+  - `password_screening.requests` — tag `outcome` (`breached`, `not_breached`, `not_verified`) for the final composite result, including blacklist short-circuits and fallbacks
+- Blacklist provider metrics (`BlacklistPasswordScreeningDiagnostics.MeterName` = `BreachScreening.Password.Blacklist`):
+  - `blacklist_password_screening.requests` — tag `outcome` (`breached`, `no_decision`); skipped providers emit no metrics
 - HIBP metrics (`HibpPasswordScreeningDiagnostics.MeterName` = `BreachScreening.Password.Hibp`):
   - `hibp_password_screening.requests` — tags `algorithm`, `outcome`
   - `hibp_password_screening.duration` — tags `algorithm`, `outcome`
