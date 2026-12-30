@@ -54,8 +54,9 @@ public sealed class HibpRateLimitingTests
         Assert.Equal(PasswordScreeningStatus.NotVerified, second.Status);
         Assert.Equal(PasswordScreeningFailureReasons.RateLimited, second.FailureReason);
         Assert.Equal(1, handler.CallCount);
-        LogEntry warning = Assert.Single(logger.Entries, e => e.Level == LogLevel.Warning);
-        Assert.Equal("HIBP request was rejected by the outbound rate limiter.", warning.Message);
+        LogEntry debug = Assert.Single(logger.Entries, e => e.Level == LogLevel.Debug);
+        Assert.Equal(1101, debug.EventId.Id);
+        Assert.Equal("HIBP request was rejected by the outbound rate limiter.", debug.Message);
 
         var notVerified = Assert.Single(
             capture.LongMeasurements,

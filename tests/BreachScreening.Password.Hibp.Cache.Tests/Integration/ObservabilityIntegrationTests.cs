@@ -50,12 +50,55 @@ public sealed class ObservabilityIntegrationTests
         Assert.Equal(PasswordScreeningStatus.Breached, first.Status);
         Assert.Equal(PasswordScreeningStatus.Breached, second.Status);
         LogEntry warning = Assert.Single(logger.Entries, entry => entry.Level == LogLevel.Warning);
+        Assert.Equal(2001, warning.EventId.Id);
         Assert.Equal(
             "HIBP range request failed; serving the stale cached response.",
             warning.Message);
         Assert.IsType<HttpRequestException>(warning.Exception);
         AssertNoSecret(warning.Message);
         AssertNoSecret(warning.Exception!.Message);
+    }
+
+    [Fact]
+    public async Task ScreenAsync_HostExceptionPayloadOnStaleFallback_IsLoggedVerbatimButMessageStaysRedacted()
+    {
+        var logger = new RecordingLogger<CachingHibpPrefixRangeHandler>();
+        var handler = new StubHttpMessageHandler((index, request) => index == 0
+            ? OkWithConditionalMetadata($"{Sha1Suffix}:3", "\"etag-v1\"")
+            : throw new HttpRequestException($"custom failure for {request.RequestUri}"));
+        var services = new ServiceCollection();
+        services.AddSingleton<ILogger<CachingHibpPrefixRangeHandler>>(logger);
+        services
+            .AddHibpPasswordScreening(options =>
+            {
+                options.BaseAddress = new Uri("https://api.pwnedpasswords.com/");
+                options.UserAgent = "BreachScreening.Tests/1.0";
+            })
+            .ConfigurePrimaryHttpMessageHandler(() => handler);
+        services.AddHibpRangeCache(options =>
+        {
+            options.Duration = TimeSpan.FromMilliseconds(50);
+            options.FailSafeMaxDuration = TimeSpan.FromMinutes(1);
+        });
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        var service = provider.GetRequiredService<IPasswordScreeningService>();
+
+        PasswordScreeningResult first = await service.ScreenAsync(
+            new PasswordScreeningContext(Password));
+        await Task.Delay(TimeSpan.FromMilliseconds(200));
+        PasswordScreeningResult second = await service.ScreenAsync(
+            new PasswordScreeningContext(Password));
+
+        Assert.Equal(PasswordScreeningStatus.Breached, first.Status);
+        Assert.Equal(PasswordScreeningStatus.Breached, second.Status);
+        LogEntry warning = Assert.Single(logger.Entries, entry => entry.Level == LogLevel.Warning);
+        Assert.Equal(2001, warning.EventId.Id);
+        Assert.Equal(
+            "HIBP range request failed; serving the stale cached response.",
+            warning.Message);
+        AssertNoSecret(warning.Message);
+        Assert.IsType<HttpRequestException>(warning.Exception);
+        Assert.Contains(Sha1Prefix, warning.Exception.Message);
     }
 
     private static void AssertNoSecret(string text)
@@ -90,10 +133,14 @@ public sealed class ObservabilityIntegrationTests
             TState state,
             Exception? exception,
             Func<TState, Exception?, string> formatter) =>
-            Entries.Add(new LogEntry(logLevel, formatter(state, exception), exception));
+            Entries.Add(new LogEntry(logLevel, eventId, formatter(state, exception), exception));
     }
 
-    private sealed record LogEntry(LogLevel Level, string Message, Exception? Exception);
+    private sealed record LogEntry(
+        LogLevel Level,
+        EventId EventId,
+        string Message,
+        Exception? Exception);
 
     private sealed class StubHttpMessageHandler : HttpMessageHandler
     {

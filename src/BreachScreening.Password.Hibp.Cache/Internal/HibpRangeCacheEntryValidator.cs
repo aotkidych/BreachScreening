@@ -1,4 +1,5 @@
 using System.Net.Http.Headers;
+using System.Runtime.CompilerServices;
 using BreachScreening.Password.Hibp.Internal.PasswordHashing;
 using Microsoft.Extensions.Logging;
 using Microsoft.IO;
@@ -11,6 +12,8 @@ namespace BreachScreening.Password.Hibp.Cache.Internal;
 internal static class HibpRangeCacheEntryValidator
 {
     private const int MaxETagLength = 1024;
+    private static readonly object WarningMarker = new();
+    private static readonly ConditionalWeakTable<HibpRangeCacheEntry, object> WarnedEntries = new();
 
     internal static bool TryValidate(
         HibpRangeCacheEntry entry,
@@ -37,7 +40,7 @@ internal static class HibpRangeCacheEntryValidator
                 int originalLength = HibpRangeCacheCompression.GetOriginalLength(storedBody);
                 if (originalLength <= 0)
                 {
-                    logger?.LogWarning("Ignoring malformed cached HIBP range response.");
+                    LogInvalidEntryWarning(entry, logger);
                     return false;
                 }
 
@@ -47,7 +50,7 @@ internal static class HibpRangeCacheEntryValidator
                     expectedSuffixLength,
                     originalLength))
                 {
-                    logger?.LogWarning("Ignoring malformed cached HIBP range response.");
+                    LogInvalidEntryWarning(entry, logger);
                     return false;
                 }
 
@@ -59,7 +62,7 @@ internal static class HibpRangeCacheEntryValidator
             }
             catch (Exception ex) when (ex is InvalidDataException or IOException)
             {
-                logger?.LogWarning(ex, "Ignoring invalid cached HIBP range response.");
+                LogInvalidEntryWarning(entry, logger, ex);
                 return false;
             }
             finally
@@ -70,12 +73,34 @@ internal static class HibpRangeCacheEntryValidator
 
         if (!HibpRangeResponseValidator.IsCacheableBody(storedBody, expectedSuffixLength))
         {
-            logger?.LogWarning("Ignoring malformed cached HIBP range response.");
+            LogInvalidEntryWarning(entry, logger);
             return false;
         }
 
         decompressedLength = storedBody.Length;
         return true;
+    }
+
+    private static void LogInvalidEntryWarning(
+        HibpRangeCacheEntry entry,
+        ILogger? logger,
+        Exception? exception = null)
+    {
+        if (logger is null
+            || !logger.IsEnabled(LogLevel.Warning)
+            || !WarnedEntries.TryAdd(entry, WarningMarker))
+        {
+            return;
+        }
+
+        if (exception is null)
+        {
+            logger.MalformedEntry();
+        }
+        else
+        {
+            logger.InvalidEntry(exception);
+        }
     }
 
     internal static bool HasConditionalMetadata(HibpRangeCacheEntry entry) =>

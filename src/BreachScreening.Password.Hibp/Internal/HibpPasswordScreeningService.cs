@@ -100,9 +100,7 @@ internal sealed class HibpPasswordScreeningService : IPasswordScreeningProvider
             }
             else if (!response.IsSuccessStatusCode)
             {
-                _logger.LogWarning(
-                    "HIBP returned unsuccessful HTTP status {StatusCode}.",
-                    (int)response.StatusCode);
+                _logger.UnsuccessfulHttpStatus((int)response.StatusCode);
                 result = PasswordScreeningResult.NotVerified(PasswordScreeningFailureReasons.Unavailable);
             }
             else
@@ -117,21 +115,19 @@ internal sealed class HibpPasswordScreeningService : IPasswordScreeningProvider
 
                 if (result.Status == PasswordScreeningStatus.NotVerified)
                 {
-                    _logger.LogWarning("HIBP returned an invalid response.");
+                    _logger.InvalidResponse();
                 }
             }
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             // Timed out (not caller-cancelled).
-            _logger.LogWarning(
-                "HIBP screening timed out after {Timeout}.",
-                _options.Timeout);
+            _logger.Timeout(_options.Timeout, exception: null);
             result = PasswordScreeningResult.NotVerified(PasswordScreeningFailureReasons.Timeout);
         }
         catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
         {
-            _logger.LogDebug("HIBP screening was canceled by the caller.");
+            _logger.CallerCanceled();
             if (ex.CancellationToken == cancellationToken)
             {
                 throw;
@@ -143,27 +139,27 @@ internal sealed class HibpPasswordScreeningService : IPasswordScreeningProvider
         catch (Exception ex) when (cancellationToken.IsCancellationRequested
             && ex is HttpRequestException or IOException or InvalidDataException or TimeoutException)
         {
-            _logger.LogDebug("HIBP screening was canceled by the caller.");
+            _logger.CallerCanceled();
             throw new OperationCanceledException(ex.Message, ex, cancellationToken);
         }
         catch (HttpRequestException ex)
         {
-            _logger.LogWarning(ex, "HIBP screening request failed.");
+            _logger.RequestFailed(ex);
             result = PasswordScreeningResult.NotVerified(PasswordScreeningFailureReasons.Unavailable);
         }
         catch (IOException ex)
         {
-            _logger.LogWarning(ex, "Reading the HIBP response failed.");
+            _logger.ResponseReadFailed(ex);
             result = PasswordScreeningResult.NotVerified(PasswordScreeningFailureReasons.Unavailable);
         }
         catch (InvalidDataException ex)
         {
-            _logger.LogWarning(ex, "Reading the HIBP response failed.");
+            _logger.ResponseReadFailed(ex);
             result = PasswordScreeningResult.NotVerified(PasswordScreeningFailureReasons.Unavailable);
         }
         catch (TimeoutException ex)
         {
-            _logger.LogWarning(ex, "HIBP screening timed out.");
+            _logger.Timeout(_options.Timeout, ex);
             result = PasswordScreeningResult.NotVerified(PasswordScreeningFailureReasons.Timeout);
         }
         catch (Exception ex)
@@ -177,14 +173,11 @@ internal sealed class HibpPasswordScreeningService : IPasswordScreeningProvider
 
             if (cancellationToken.IsCancellationRequested)
             {
-                _logger.LogDebug("HIBP screening was canceled by the caller.");
+                _logger.CallerCanceled();
                 throw new OperationCanceledException(ex.Message, ex, cancellationToken);
             }
 
-            _logger.LogWarning(
-                ex,
-                "HIBP screening failed and was mapped to {FailureReason} by the configured exception mapper.",
-                failureReason);
+            _logger.MappedFailure(failureReason, ex);
 
             result = PasswordScreeningResult.NotVerified(failureReason);
         }
@@ -193,14 +186,11 @@ internal sealed class HibpPasswordScreeningService : IPasswordScreeningProvider
 
         _metrics.Record(result, _options.HashAlgorithm, elapsed);
 
-        if (_logger.IsEnabled(LogLevel.Debug))
-        {
-            _logger.LogDebug(
-                "HIBP screening completed with {Status} for {Algorithm} in {ElapsedMilliseconds} ms.",
-                result.Status,
-                _options.HashAlgorithm,
-                elapsed.TotalMilliseconds);
-        }
+        _logger.Completed(
+            result.Status,
+            _options.HashAlgorithm,
+            elapsed.TotalMilliseconds,
+            result.FailureReason ?? "none");
 
         return result;
     }

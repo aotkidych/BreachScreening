@@ -31,8 +31,12 @@ internal sealed class RecordingLogger<T> : ILogger<T>
             return;
         }
 
-        Entries.Add(new LogEntry(logLevel, formatter(state, exception), exception));
+        Entries.Add(new LogEntry(logLevel, eventId, formatter(state, exception), exception));
     }
 }
 
-internal sealed record LogEntry(LogLevel Level, string Message, Exception? Exception);
+internal sealed record LogEntry(
+    LogLevel Level,
+    EventId EventId,
+    string Message,
+    Exception? Exception);

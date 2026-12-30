@@ -6,6 +6,7 @@ using System.Text;
 using BreachScreening.Password.Hibp.Cache;
 using BreachScreening.Password.Hibp.Cache.Internal;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using ZiggyCreatures.Caching.Fusion;
 
@@ -1027,6 +1028,111 @@ public sealed class CachingHibpPrefixRangeHandlerTests
         Assert.Equal(1, inner.CallCount);
     }
 
+    [Theory]
+    [InlineData("compressed-malformed-body", "Ignoring malformed cached HIBP range response.", 2002)]
+    [InlineData("corrupt-gzip-crc", "Ignoring invalid cached HIBP range response.", 2003)]
+    public async Task SendAsync_LogsInvalidCachedEntryWarningOnce_WhenInvalidEntryRemainsCached(
+        string kind,
+        string expectedMessage,
+        int expectedEventId)
+    {
+        var services = new ServiceCollection();
+        services.AddHibpRangeCache();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        var cacheProvider = provider.GetRequiredService<IFusionCacheProvider>();
+        var cache = cacheProvider.GetCache(HibpRangeCacheOptions.CacheName);
+        Uri uri = new("https://example.com/range/ABCDE");
+        string cacheKey = $"{HibpRangeCacheOptions.DefaultKeyPrefix}{uri.AbsoluteUri}|false";
+        await cache.SetAsync(cacheKey, CreateInvalidCachedEntry(kind));
+        var inner = new StubHttpMessageHandler((_, _) =>
+            new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+        var logger = new RecordingLogger<CachingHibpPrefixRangeHandler>();
+        var handler = new CachingHibpPrefixRangeHandler(cacheProvider, logger: logger)
+        {
+            InnerHandler = inner
+        };
+        using var client = new HttpClient(handler);
+
+        await SendAsync(client, uri, addPadding: false);
+        await SendAsync(client, uri, addPadding: false);
+
+        Assert.Equal(2, inner.CallCount);
+        LogEntry warning = Assert.Single(logger.Entries);
+        Assert.Equal(LogLevel.Warning, warning.Level);
+        Assert.Equal(expectedEventId, warning.EventId.Id);
+        Assert.Equal(expectedMessage, warning.Message);
+    }
+
+    [Fact]
+    public async Task SendAsync_LogsInvalidStaleEntryWarningOnce_WhenInvalidEntryRemainsCached()
+    {
+        var services = new ServiceCollection();
+        services.AddHibpRangeCache(options =>
+        {
+            options.Duration = TimeSpan.FromMilliseconds(50);
+            options.FailSafeMaxDuration = TimeSpan.FromMinutes(1);
+        });
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        var cacheProvider = provider.GetRequiredService<IFusionCacheProvider>();
+        var cache = cacheProvider.GetCache(HibpRangeCacheOptions.CacheName);
+        Uri uri = new("https://example.com/range/ABCDE");
+        string cacheKey = $"{HibpRangeCacheOptions.DefaultKeyPrefix}{uri.AbsoluteUri}|false";
+        await cache.SetAsync(cacheKey, CreateInvalidCachedEntry("corrupt-gzip-crc"));
+        var inner = new StubHttpMessageHandler((_, _) =>
+            new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+        var logger = new RecordingLogger<CachingHibpPrefixRangeHandler>();
+        var handler = new CachingHibpPrefixRangeHandler(cacheProvider, logger: logger)
+        {
+            InnerHandler = inner
+        };
+        using var client = new HttpClient(handler);
+        await Task.Delay(TimeSpan.FromMilliseconds(200));
+
+        await SendAsync(client, uri, addPadding: false);
+        await SendAsync(client, uri, addPadding: false);
+
+        Assert.Equal(2, inner.CallCount);
+        LogEntry warning = Assert.Single(logger.Entries);
+        Assert.Equal(LogLevel.Warning, warning.Level);
+        Assert.Equal(2003, warning.EventId.Id);
+        Assert.Equal("Ignoring invalid cached HIBP range response.", warning.Message);
+    }
+
+    [Fact]
+    public async Task SendAsync_LogsWarningAgain_WhenInvalidCacheEntryIsReplaced()
+    {
+        var services = new ServiceCollection();
+        services.AddHibpRangeCache();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        var cacheProvider = provider.GetRequiredService<IFusionCacheProvider>();
+        var cache = cacheProvider.GetCache(HibpRangeCacheOptions.CacheName);
+        Uri uri = new("https://example.com/range/ABCDE");
+        string cacheKey = $"{HibpRangeCacheOptions.DefaultKeyPrefix}{uri.AbsoluteUri}|false";
+        await cache.SetAsync(cacheKey, CreateInvalidCachedEntry("compressed-malformed-body"));
+        var inner = new StubHttpMessageHandler((_, _) =>
+            new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+        var logger = new RecordingLogger<CachingHibpPrefixRangeHandler>();
+        var handler = new CachingHibpPrefixRangeHandler(cacheProvider, logger: logger)
+        {
+            InnerHandler = inner
+        };
+        using var client = new HttpClient(handler);
+
+        await SendAsync(client, uri, addPadding: false);
+        await cache.SetAsync(cacheKey, CreateInvalidCachedEntry("compressed-malformed-body"));
+        await SendAsync(client, uri, addPadding: false);
+
+        Assert.Equal(2, inner.CallCount);
+        Assert.Equal(2, logger.Entries.Count);
+        Assert.All(
+            logger.Entries,
+            entry =>
+            {
+                Assert.Equal(LogLevel.Warning, entry.Level);
+                Assert.Equal(2002, entry.EventId.Id);
+            });
+    }
+
     private static HibpRangeCacheEntry CreateInvalidCachedEntry(string kind)
     {
         if (kind == "invalid-etag")
@@ -1338,6 +1444,52 @@ public sealed class CachingHibpPrefixRangeHandlerTests
             return false;
         }
     }
+
+    private sealed class RecordingLogger<T> : ILogger<T>
+    {
+        private readonly object _gate = new();
+        private readonly List<LogEntry> _entries = [];
+
+        public IReadOnlyList<LogEntry> Entries
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return [.. _entries];
+                }
+            }
+        }
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => logLevel != LogLevel.None;
+
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (!IsEnabled(logLevel))
+            {
+                return;
+            }
+
+            lock (_gate)
+            {
+                _entries.Add(new LogEntry(logLevel, eventId, formatter(state, exception), exception));
+            }
+        }
+    }
+
+    private sealed record LogEntry(
+        LogLevel Level,
+        EventId EventId,
+        string Message,
+        Exception? Exception);
 
     private sealed class StubHttpMessageHandler : HttpMessageHandler
     {

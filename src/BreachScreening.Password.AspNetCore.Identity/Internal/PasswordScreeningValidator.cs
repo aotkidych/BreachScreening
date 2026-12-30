@@ -51,9 +51,7 @@ internal sealed class PasswordScreeningValidator<TUser> : IPasswordValidator<TUs
         // the PasswordScreeningContext constructor.
         if (password.Length > PasswordScreeningContext.MaxPasswordLength)
         {
-            _logger.LogWarning(
-                "Password screening was skipped because the password exceeded {MaxPasswordLength} characters.",
-                PasswordScreeningContext.MaxPasswordLength);
+            _logger.PasswordTooLong(PasswordScreeningContext.MaxPasswordLength);
 
             return IdentityResult.Failed(new IdentityError
             {
@@ -76,8 +74,7 @@ internal sealed class PasswordScreeningValidator<TUser> : IPasswordValidator<TUs
                 return IdentityResult.Success;
 
             case PasswordScreeningStatus.Breached:
-                _logger.LogInformation(
-                    "Password was rejected because it appeared in a known data breach.");
+                _logger.PasswordBreached();
 
                 return IdentityResult.Failed(new IdentityError
                 {
@@ -91,21 +88,18 @@ internal sealed class PasswordScreeningValidator<TUser> : IPasswordValidator<TUs
             case PasswordScreeningStatus.NoDecision:
             default:
                 // IPasswordScreeningService must not return NoDecision or undefined statuses.
-                _logger.LogWarning(
-                    "Password screening returned unsupported status {Status}; treating it as not verified.",
-                    result.Status);
+                _logger.UnsupportedStatus(result.Status);
                 return ApplyNotVerifiedPolicy(user, result.FailureReason);
         }
     }
 
     private IdentityResult ApplyNotVerifiedPolicy(TUser user, string? failureReason)
     {
+        string reason = failureReason ?? "unknown";
         switch (_options.NotVerifiedBehavior)
         {
             case PasswordScreeningNotVerifiedBehavior.Reject:
-                _logger.LogWarning(
-                    "Password screening was not verified ({FailureReason}); rejecting password because the validator is fail-closed.",
-                    failureReason ?? "unknown");
+                _logger.NotVerifiedRejected(reason);
 
                 return IdentityResult.Failed(new IdentityError
                 {
@@ -115,17 +109,13 @@ internal sealed class PasswordScreeningValidator<TUser> : IPasswordValidator<TUs
 
             case PasswordScreeningNotVerifiedBehavior.AllowAndRequireChange:
                 _userState!.SetChangeRequired(user, required: true);
-                _logger.LogWarning(
-                    "Password screening was not verified ({FailureReason}); allowing password now and requiring a password change.",
-                    failureReason ?? "unknown");
+                _logger.NotVerifiedAllowAndRequireChange(reason);
 
                 return IdentityResult.Success;
 
             default:
                 // NotVerified is treated as fail-open by default; availability policy belongs to the host.
-                _logger.LogWarning(
-                    "Password screening was not verified ({FailureReason}); allowing password because the validator is fail-open.",
-                    failureReason ?? "unknown");
+                _logger.NotVerifiedFailOpen(reason);
 
                 return IdentityResult.Success;
         }

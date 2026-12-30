@@ -56,6 +56,10 @@ public sealed class HibpPasswordScreeningOptions
     /// value to report NotVerified with that reason, or <see langword="null"/> to rethrow. Prefer bounded
     /// built-in constants, not exception messages; the metric maps unrecognized reasons to <c>other</c>.
     /// </summary>
+    /// <remarks>
+    /// Mapped exceptions are logged verbatim for diagnostics. Host handlers, resilience policies, and mappers
+    /// should avoid placing sensitive request details such as the HIBP request URI or hash prefix in exception text.
+    /// </remarks>
     public Func<Exception, string?>? ExceptionFailureReasonMapper { get; set; }
 
     private static string CreateDefaultUserAgent()

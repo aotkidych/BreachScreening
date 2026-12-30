@@ -24,9 +24,7 @@ internal sealed class HibpRateLimitingHandler(
 
         if (lease is not { IsAcquired: true })
         {
-            logger?.LogWarning(
-                "HIBP request was rejected by the outbound rate limiter.");
-
+            logger?.RateLimitRejected();
             return HibpRateLimitMarker.CreateRejectedResponse();
         }
 

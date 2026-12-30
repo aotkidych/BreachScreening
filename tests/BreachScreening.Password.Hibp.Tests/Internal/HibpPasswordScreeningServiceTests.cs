@@ -336,12 +336,34 @@ public sealed class HibpPasswordScreeningServiceTests
         Assert.Equal(PasswordScreeningStatus.Breached, result.Status);
         LogEntry entry = Assert.Single(logger.Entries);
         Assert.Equal(LogLevel.Debug, entry.Level);
+        Assert.Equal(1009, entry.EventId.Id);
         Assert.Contains("Breached", entry.Message);
         Assert.Contains("Sha1", entry.Message);
+        Assert.Contains("failure reason: none", entry.Message);
         Assert.Null(entry.Exception);
         Assert.DoesNotContain(Password, entry.Message);
         Assert.DoesNotContain(Sha1Prefix, entry.Message);
         Assert.DoesNotContain(Sha1Suffix, entry.Message);
+    }
+
+    [Fact]
+    public async Task ScreenAsync_LogsDebugCompletionWithFailureReason_WhenNotVerified()
+    {
+        var logger = new RecordingLogger<HibpPasswordScreeningService>();
+
+        var (result, _) = await ScreenAsync(
+            respond: (_, _) => Task.FromResult(
+                new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)),
+            logger: logger);
+
+        Assert.Equal(PasswordScreeningStatus.NotVerified, result.Status);
+        Assert.Equal(PasswordScreeningFailureReasons.Unavailable, result.FailureReason);
+        LogEntry entry = Assert.Single(logger.Entries, e => e.Level == LogLevel.Debug);
+        Assert.Equal(1009, entry.EventId.Id);
+        Assert.Contains("NotVerified", entry.Message);
+        Assert.Contains("Sha1", entry.Message);
+        Assert.Contains("failure reason: unavailable", entry.Message);
+        Assert.Null(entry.Exception);
     }
 
     [Fact]
@@ -355,6 +377,7 @@ public sealed class HibpPasswordScreeningServiceTests
 
         Assert.Equal(PasswordScreeningStatus.NotVerified, result.Status);
         LogEntry warning = Assert.Single(logger.Entries, e => e.Level == LogLevel.Warning);
+        Assert.Equal(1001, warning.EventId.Id);
         Assert.Contains("429", warning.Message);
         Assert.Null(warning.Exception);
     }
@@ -370,6 +393,7 @@ public sealed class HibpPasswordScreeningServiceTests
 
         Assert.Equal(PasswordScreeningStatus.NotVerified, result.Status);
         LogEntry warning = Assert.Single(logger.Entries, e => e.Level == LogLevel.Warning);
+        Assert.Equal(1002, warning.EventId.Id);
         Assert.Equal("HIBP returned an invalid response.", warning.Message);
         Assert.Null(warning.Exception);
     }
@@ -390,6 +414,7 @@ public sealed class HibpPasswordScreeningServiceTests
 
         Assert.Equal(PasswordScreeningStatus.NotVerified, result.Status);
         LogEntry warning = Assert.Single(logger.Entries, e => e.Level == LogLevel.Warning);
+        Assert.Equal(1003, warning.EventId.Id);
         Assert.Contains("timed out", warning.Message);
         Assert.Contains("00:00:00.05", warning.Message);
         Assert.Null(warning.Exception);
@@ -407,6 +432,7 @@ public sealed class HibpPasswordScreeningServiceTests
 
         Assert.Equal(PasswordScreeningStatus.NotVerified, result.Status);
         LogEntry warning = Assert.Single(logger.Entries, e => e.Level == LogLevel.Warning);
+        Assert.Equal(1005, warning.EventId.Id);
         Assert.Equal("HIBP screening request failed.", warning.Message);
         Assert.IsType<HttpRequestException>(warning.Exception);
     }
@@ -425,8 +451,51 @@ public sealed class HibpPasswordScreeningServiceTests
 
         Assert.Equal(PasswordScreeningStatus.NotVerified, result.Status);
         LogEntry warning = Assert.Single(logger.Entries, e => e.Level == LogLevel.Warning);
+        Assert.Equal(1006, warning.EventId.Id);
         Assert.Equal("Reading the HIBP response failed.", warning.Message);
         Assert.IsType<IOException>(warning.Exception);
+    }
+
+    [Fact]
+    public async Task ScreenAsync_LogsWarningWithException_WhenRequestThrowsTimeoutException()
+    {
+        var logger = new RecordingLogger<HibpPasswordScreeningService>();
+
+        var (result, _) = await ScreenAsync(
+            respond: (_, _) => Task.FromException<HttpResponseMessage>(
+                new TimeoutException("timed out")),
+            logger: logger);
+
+        Assert.Equal(PasswordScreeningStatus.NotVerified, result.Status);
+        Assert.Equal(PasswordScreeningFailureReasons.Timeout, result.FailureReason);
+        LogEntry warning = Assert.Single(logger.Entries, e => e.Level == LogLevel.Warning);
+        Assert.Equal(1003, warning.EventId.Id);
+        Assert.Equal("HIBP screening timed out after 00:00:05.", warning.Message);
+        Assert.IsType<TimeoutException>(warning.Exception);
+    }
+
+    [Fact]
+    public async Task ScreenAsync_LogsWarningWithException_WhenExceptionIsMapped()
+    {
+        var logger = new RecordingLogger<HibpPasswordScreeningService>();
+        HibpPasswordScreeningOptions options = CreateOptions();
+        options.ExceptionFailureReasonMapper = _ =>
+            PasswordScreeningFailureReasons.Unavailable;
+
+        var (result, _) = await ScreenAsync(
+            respond: (_, _) => Task.FromException<HttpResponseMessage>(
+                new NotSupportedException("custom failure")),
+            options: options,
+            logger: logger);
+
+        Assert.Equal(PasswordScreeningStatus.NotVerified, result.Status);
+        Assert.Equal(PasswordScreeningFailureReasons.Unavailable, result.FailureReason);
+        LogEntry warning = Assert.Single(logger.Entries, e => e.Level == LogLevel.Warning);
+        Assert.Equal(1008, warning.EventId.Id);
+        Assert.Equal(
+            "HIBP screening failed and was mapped to unavailable by the configured exception mapper.",
+            warning.Message);
+        Assert.IsType<NotSupportedException>(warning.Exception);
     }
 
     [Theory]
@@ -478,6 +547,7 @@ public sealed class HibpPasswordScreeningServiceTests
 
         LogEntry entry = Assert.Single(logger.Entries);
         Assert.Equal(LogLevel.Debug, entry.Level);
+        Assert.Equal(1004, entry.EventId.Id);
         Assert.Equal("HIBP screening was canceled by the caller.", entry.Message);
 
         static Exception CreateFailure(string exceptionKind) => exceptionKind switch
@@ -547,6 +617,7 @@ public sealed class HibpPasswordScreeningServiceTests
         Assert.Same(failure, exception.InnerException);
         LogEntry entry = Assert.Single(logger.Entries);
         Assert.Equal(LogLevel.Debug, entry.Level);
+        Assert.Equal(1004, entry.EventId.Id);
         Assert.Equal("HIBP screening was canceled by the caller.", entry.Message);
     }
 
@@ -562,6 +633,7 @@ public sealed class HibpPasswordScreeningServiceTests
 
         LogEntry entry = Assert.Single(logger.Entries);
         Assert.Equal(LogLevel.Debug, entry.Level);
+        Assert.Equal(1004, entry.EventId.Id);
         Assert.Equal("HIBP screening was canceled by the caller.", entry.Message);
         Assert.Null(entry.Exception);
     }

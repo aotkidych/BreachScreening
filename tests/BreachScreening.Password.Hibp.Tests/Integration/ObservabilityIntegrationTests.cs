@@ -174,6 +174,7 @@ public sealed class ObservabilityIntegrationTests
         Assert.Equal(PasswordScreeningStatus.Breached, result.Status);
         LogEntry entry = Assert.Single(logger.Entries);
         Assert.Equal(LogLevel.Debug, entry.Level);
+        Assert.Equal(1009, entry.EventId.Id);
         Assert.Contains("Breached", entry.Message);
         Assert.Contains("Sha1", entry.Message);
         Assert.Null(entry.Exception);
@@ -181,12 +182,13 @@ public sealed class ObservabilityIntegrationTests
     }
 
     [Theory]
-    [InlineData("unavailable", "HIBP screening request failed.")]
-    [InlineData("timeout", "HIBP screening timed out after")]
-    [InlineData("invalid_response", "HIBP returned an invalid response.")]
+    [InlineData("unavailable", "HIBP screening request failed.", 1005)]
+    [InlineData("timeout", "HIBP screening timed out after", 1003)]
+    [InlineData("invalid_response", "HIBP returned an invalid response.", 1002)]
     public async Task ScreenAsync_Failures_LogWarningWithoutPasswordOrHash(
         string scenario,
-        string expectedMessage)
+        string expectedMessage,
+        int expectedEventId)
     {
         var logger = new RecordingLogger<HibpPasswordScreeningService>();
         HttpMessageHandler handler = scenario switch
@@ -217,6 +219,7 @@ public sealed class ObservabilityIntegrationTests
 
         Assert.Equal(PasswordScreeningStatus.NotVerified, result.Status);
         LogEntry warning = Assert.Single(logger.Entries, entry => entry.Level == LogLevel.Warning);
+        Assert.Equal(expectedEventId, warning.EventId.Id);
         Assert.Contains(expectedMessage, warning.Message);
         AssertNoSecret(warning.Message);
         if (warning.Exception is not null)
@@ -226,7 +229,30 @@ public sealed class ObservabilityIntegrationTests
     }
 
     [Fact]
-    public async Task ScreenAsync_RateLimited_LogsWarningWithoutPasswordOrHash()
+    public async Task ScreenAsync_HostExceptionPayload_IsLoggedVerbatimButMessageStaysRedacted()
+    {
+        var logger = new RecordingLogger<HibpPasswordScreeningService>();
+        var handler = new StubHttpMessageHandler((request, _) =>
+            throw new HttpRequestException($"custom failure for {request.RequestUri}"));
+        await using ServiceProvider provider = CreateProvider(handler, logger: logger);
+        var service = provider.GetRequiredService<IPasswordScreeningService>();
+
+        PasswordScreeningResult result = await service.ScreenAsync(
+            new PasswordScreeningContext(Password));
+
+        Assert.Equal(PasswordScreeningStatus.NotVerified, result.Status);
+        Assert.Equal(PasswordScreeningFailureReasons.Unavailable, result.FailureReason);
+        LogEntry warning = Assert.Single(logger.Entries, entry => entry.Level == LogLevel.Warning);
+        Assert.Equal(1005, warning.EventId.Id);
+        Assert.Equal("HIBP screening request failed.", warning.Message);
+        AssertNoSecret(warning.Message);
+        Assert.IsType<HttpRequestException>(warning.Exception);
+        Assert.Contains(Sha1Prefix, warning.Exception.Message);
+        Assert.Contains("range/", warning.Exception.Message);
+    }
+
+    [Fact]
+    public async Task ScreenAsync_RateLimited_LogsDebugWithoutPasswordOrHash()
     {
         var logger = new RecordingLogger<HibpRateLimitingHandler>();
         var handler = new StubHttpMessageHandler((_, _) => OkAsync($"{Sha1Suffix}:1"));
@@ -250,10 +276,11 @@ public sealed class ObservabilityIntegrationTests
         Assert.Equal(PasswordScreeningStatus.Breached, first.Status);
         Assert.Equal(PasswordScreeningStatus.NotVerified, second.Status);
         Assert.Equal(PasswordScreeningFailureReasons.RateLimited, second.FailureReason);
-        LogEntry warning = Assert.Single(logger.Entries, entry => entry.Level == LogLevel.Warning);
-        Assert.Equal("HIBP request was rejected by the outbound rate limiter.", warning.Message);
-        Assert.Null(warning.Exception);
-        AssertNoSecret(warning.Message);
+        LogEntry debug = Assert.Single(logger.Entries, entry => entry.Level == LogLevel.Debug);
+        Assert.Equal(1101, debug.EventId.Id);
+        Assert.Equal("HIBP request was rejected by the outbound rate limiter.", debug.Message);
+        Assert.Null(debug.Exception);
+        AssertNoSecret(debug.Message);
     }
 
     private static void AssertNoSecret(string text)

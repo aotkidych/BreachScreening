@@ -35,7 +35,7 @@ var result = await screeningService.ScreenAsync(new PasswordScreeningContext(pas
 - `AddPadding` — `true` by default.
 - `Timeout` — per-request timeout; `5` seconds by default.
 - `RateLimiting` — enabled by default; each outbound attempt (including retries) consumes a token, fresh cache hits consume none.
-- `ExceptionFailureReasonMapper` — optionally maps host HTTP/resilience exceptions to `NotVerified` reasons. Return a small, bounded set of `PasswordScreeningFailureReasons` constants, not exception messages; unrecognized reasons are tagged `other` in the `not_verified` metric.
+- `ExceptionFailureReasonMapper` — optionally maps host HTTP/resilience exceptions to `NotVerified` reasons. Return a small, bounded set of `PasswordScreeningFailureReasons` constants, not exception messages; unrecognized reasons are tagged `other` in the `not_verified` metric. Mapped exceptions are logged verbatim, so keep sensitive request details such as the HIBP request URI or hash prefix out of host exception text.
 
 ## Features
 

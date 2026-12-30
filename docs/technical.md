@@ -222,7 +222,7 @@ For a blacklisted password, the blacklist returns `Breached(1)` and HIBP, the ca
 
 ## ASP.NET Core Identity integration
 
-Passwords are limited to `PasswordScreeningContext.MaxPasswordLength` (128) characters. Longer values throw `ArgumentOutOfRangeException` from the context; the Identity validator rejects them with `PasswordTooLong` without calling screening.
+Passwords are limited to `PasswordScreeningContext.MaxPasswordLength` (128) characters. Longer values throw `ArgumentOutOfRangeException` from the context; the Identity validator rejects them with `PasswordTooLong` without calling screening and logs the event at `Debug`.
 
 ```csharp
 services.AddPasswordScreeningValidator<ApplicationUser>();
@@ -331,7 +331,7 @@ The library tags every attempt (including retries) with the client name via `Htt
 
 The library logs through `ILogger<T>` when configured and falls back to `NullLogger<T>`. Control output with standard category filters; OpenTelemetry logging exporters collect logs when configured.
 
-`AddHibpPasswordScreening` removes default `Microsoft.Extensions.Http` request loggers for the HIBP client (`RemoveAllLoggers()`). Those log the full URI (including the hash prefix) at `Information`. The library's own logs never include the password, full hash, or hash prefix. If you add a custom `IHttpClientLogger`, redact the request URI/prefix.
+`AddHibpPasswordScreening` removes default `Microsoft.Extensions.Http` request loggers for the HIBP client (`RemoveAllLoggers()`). Those log the full URI (including the hash prefix) at `Information`. The library's own log messages and structured properties never include the password, full hash, or hash prefix. Transport and cache failure logs attach exception objects verbatim for diagnostics; exceptions created by host-supplied handlers, resilience policies, or exception mappers can contain arbitrary text, including request URIs/prefixes. Keep sensitive request details out of third-party exception messages and/or redact exception payloads in your logging pipeline. If you add a custom `IHttpClientLogger`, redact the request URI/prefix.
 
 ```json
 {
@@ -345,7 +345,32 @@ The library logs through `ILogger<T>` when configured and falls back to `NullLog
 }
 ```
 
-- `None` disables library logs; `Warning` logs failures/fail-open warnings; `Information` adds breached rejections; `Debug` adds successful completion logs.
+- `None` disables library logs; `Warning` logs HIBP transport/response failures and Identity `NotVerified` policy outcomes; `Information` adds breached-password rejections; `Debug` adds client-input (`PasswordTooLong`), outbound rate-limit rejection, cancellation, and successful completion logs.
+- Logs are emitted per attempt, so untrusted clients or traffic spikes can increase volume. Use category filters, sampling/log-volume limits in your logging pipeline, and application-boundary throttling for high-traffic hosts; alert on aggregated metrics or filtered warnings rather than raw per-attempt events. `PasswordTooLong` and outbound rate-limit rejections are `Debug` events so expected client input and throttling stay out of default warning output.
+- Malformed cached HIBP range entries are logged once per cached entry instance, so an entry that remains cached while failing validation does not emit a warning on every request.
+
+Library log calls are source-generated with stable event IDs:
+
+| Category | EventId | Level | Event |
+| --- | ---: | --- | --- |
+| `HibpPasswordScreeningService` | 1001 | Warning | HIBP returned unsuccessful HTTP status |
+| `HibpPasswordScreeningService` | 1002 | Warning | HIBP returned an invalid response |
+| `HibpPasswordScreeningService` | 1003 | Warning | HIBP screening timed out after the configured timeout (includes the exception when available) |
+| `HibpPasswordScreeningService` | 1004 | Debug | HIBP screening canceled by caller |
+| `HibpPasswordScreeningService` | 1005 | Warning | HIBP screening request failed |
+| `HibpPasswordScreeningService` | 1006 | Warning | Reading the HIBP response failed |
+| `HibpPasswordScreeningService` | 1008 | Warning | Exception mapped to a screening failure reason |
+| `HibpPasswordScreeningService` | 1009 | Debug | HIBP screening completed with status, algorithm, elapsed time, and failure reason (`none` for verified outcomes) |
+| `HibpRateLimitingHandler` | 1101 | Debug | Outbound rate limiter rejected the request |
+| `CachingHibpPrefixRangeHandler` | 2001 | Warning | Request failed; serving stale cached response |
+| `CachingHibpPrefixRangeHandler` | 2002 | Warning | Ignoring malformed cached range response |
+| `CachingHibpPrefixRangeHandler` | 2003 | Warning | Ignoring invalid cached range response |
+| `PasswordScreeningValidator<TUser>` | 3001 | Debug | Password exceeded maximum length |
+| `PasswordScreeningValidator<TUser>` | 3002 | Information | Password rejected as breached |
+| `PasswordScreeningValidator<TUser>` | 3003 | Warning | Screening returned unsupported status |
+| `PasswordScreeningValidator<TUser>` | 3004 | Warning | Not verified; fail-closed rejection |
+| `PasswordScreeningValidator<TUser>` | 3005 | Warning | Not verified; allow and require password change |
+| `PasswordScreeningValidator<TUser>` | 3006 | Warning | Not verified; fail-open allow |
 
 ## HTTP resilience
 
@@ -369,7 +394,7 @@ builder.Services
 
 Set `Timeout` higher than the resilience total timeout so retries can run before the service times out. If all attempts fail, screening returns `NotVerified` and Identity policy decides.
 
-Host resilience rejections can be mapped through `ExceptionFailureReasonMapper`, which returns a failure reason to report `NotVerified`, or `null` to rethrow. `TimeoutException` maps to `timeout` automatically. Return a small, bounded set of built-in `PasswordScreeningFailureReasons` (never exception text); unrecognized reasons are tagged `other` in `not_verified`.
+Host resilience rejections can be mapped through `ExceptionFailureReasonMapper`, which returns a failure reason to report `NotVerified`, or `null` to rethrow. `TimeoutException` maps to `timeout` automatically. Return a small, bounded set of built-in `PasswordScreeningFailureReasons` (never exception text); unrecognized reasons are tagged `other` in `not_verified`. The mapped exception is also logged verbatim; see [Logging](#logging) for the exception-payload boundary.
 
 ```csharp
 options.ExceptionFailureReasonMapper = static exception => exception switch
@@ -404,7 +429,7 @@ builder.Services.AddHibpPasswordScreening(options =>
 });
 ```
 
-Each outbound HIBP attempt consumes one token, including retries (the limiter is ordered inside resilience handlers regardless of registration order). Up to `QueueLimit` requests wait; extra requests get `429` and become `NotVerified` / `rate_limited`. The limiter is process-wide per application instance. Set `Enabled = false` to disable.
+Each outbound HIBP attempt consumes one token, including retries (the limiter is ordered inside resilience handlers regardless of registration order). Up to `QueueLimit` requests wait; extra requests get `429` and become `NotVerified` / `rate_limited`. Rejections are logged at `Debug`; monitor the `not_verified` metric with `reason=rate_limited` or the Identity validator's `Warning` instead of relying on per-request logs. The limiter is process-wide per application instance. Set `Enabled = false` to disable.
 
 Default throughput is 5 requests/second sustained plus a burst of 10 (~310 requests in a saturated first minute); the 20 queue slots only buffer. Fresh cache hits consume no tokens; retries and misses/refetches do. Also rate-limit at the application boundary (login/registration/password-change per IP or user).
 

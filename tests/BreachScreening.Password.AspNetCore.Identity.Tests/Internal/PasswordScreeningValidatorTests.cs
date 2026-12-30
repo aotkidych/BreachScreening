@@ -32,7 +32,7 @@ public sealed class PasswordScreeningValidatorTests
     }
 
     [Fact]
-    public async Task ValidateAsync_RejectsPasswordAndLogsWarning_WhenPasswordExceedsMaximumLength()
+    public async Task ValidateAsync_RejectsPasswordAndLogsDebug_WhenPasswordExceedsMaximumLength()
     {
         string password = new('a', PasswordScreeningContext.MaxPasswordLength + 1);
         var service = new StubPasswordScreeningService(PasswordScreeningResult.NotBreached);
@@ -50,8 +50,23 @@ public sealed class PasswordScreeningValidatorTests
         Assert.Equal(0, service.CallCount);
 
         LogEntry entry = Assert.Single(logger.Entries);
-        Assert.Equal(LogLevel.Warning, entry.Level);
+        Assert.Equal(LogLevel.Debug, entry.Level);
+        Assert.Equal(3001, entry.EventId.Id);
         Assert.DoesNotContain(password, entry.Message);
+    }
+
+    [Fact]
+    public async Task ValidateAsync_RejectsPasswordWithoutLogging_WhenPasswordExceedsMaximumLengthAndDebugIsFiltered()
+    {
+        string password = new('a', PasswordScreeningContext.MaxPasswordLength + 1);
+        var service = new StubPasswordScreeningService(PasswordScreeningResult.NotBreached);
+        var logger = new RecordingLogger<PasswordScreeningValidator<TestUser>>(LogLevel.Information);
+        var validator = new PasswordScreeningValidator<TestUser>(service, logger: logger);
+
+        IdentityResult result = await validator.ValidateAsync(null!, new TestUser(), password);
+
+        Assert.False(result.Succeeded);
+        Assert.Empty(logger.Entries);
     }
 
     [Fact]
@@ -100,6 +115,7 @@ public sealed class PasswordScreeningValidatorTests
 
         LogEntry entry = Assert.Single(logger.Entries);
         Assert.Equal(LogLevel.Information, entry.Level);
+        Assert.Equal(3002, entry.EventId.Id);
         Assert.Equal(
             "Password was rejected because it appeared in a known data breach.",
             entry.Message);
@@ -124,6 +140,7 @@ public sealed class PasswordScreeningValidatorTests
         Assert.True(result.Succeeded);
         LogEntry entry = Assert.Single(logger.Entries);
         Assert.Equal(LogLevel.Warning, entry.Level);
+        Assert.Equal(3006, entry.EventId.Id);
         Assert.Contains(reason, entry.Message);
         Assert.Contains("fail-open", entry.Message);
         Assert.Null(entry.Exception);
@@ -139,6 +156,33 @@ public sealed class PasswordScreeningValidatorTests
         IdentityResult result = await validator.ValidateAsync(null!, new TestUser(), "password");
 
         Assert.False(result.Succeeded);
+    }
+
+    [Fact]
+    public async Task ValidateAsync_RejectsOverlongPasswordWithoutLogger_WhenLoggerIsOmitted()
+    {
+        string password = new('a', PasswordScreeningContext.MaxPasswordLength + 1);
+        var service = new StubPasswordScreeningService(PasswordScreeningResult.NotBreached);
+        var validator = new PasswordScreeningValidator<TestUser>(service);
+
+        IdentityResult result = await validator.ValidateAsync(null!, new TestUser(), password);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal("PasswordTooLong", Assert.Single(result.Errors).Code);
+        Assert.Equal(0, service.CallCount);
+    }
+
+    [Fact]
+    public async Task ValidateAsync_AllowsNotVerifiedPasswordWithoutLogger_WhenLoggerIsOmitted()
+    {
+        var service = new StubPasswordScreeningService(
+            PasswordScreeningResult.NotVerified(PasswordScreeningFailureReasons.Unavailable));
+        var validator = new PasswordScreeningValidator<TestUser>(service);
+
+        IdentityResult result = await validator.ValidateAsync(null!, new TestUser(), "password");
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(1, service.CallCount);
     }
 
     [Theory]
@@ -168,6 +212,7 @@ public sealed class PasswordScreeningValidatorTests
 
         LogEntry entry = Assert.Single(logger.Entries);
         Assert.Equal(LogLevel.Warning, entry.Level);
+        Assert.Equal(3004, entry.EventId.Id);
         Assert.Contains(reason, entry.Message);
         Assert.Contains("fail-closed", entry.Message);
         Assert.Null(entry.Exception);
@@ -313,6 +358,7 @@ public sealed class PasswordScreeningValidatorTests
 
         LogEntry entry = Assert.Single(logger.Entries);
         Assert.Equal(LogLevel.Warning, entry.Level);
+        Assert.Equal(3005, entry.EventId.Id);
         Assert.Contains(reason, entry.Message);
         Assert.Contains("requiring a password change", entry.Message);
         Assert.Null(entry.Exception);
@@ -402,10 +448,12 @@ public sealed class PasswordScreeningValidatorTests
         Assert.Contains(
             logger.Entries,
             entry => entry.Level == LogLevel.Warning
+                && entry.EventId.Id == 3003
                 && entry.Message.Contains("NoDecision", StringComparison.Ordinal));
         Assert.Contains(
             logger.Entries,
             entry => entry.Level == LogLevel.Warning
+                && entry.EventId.Id == 3005
                 && entry.Message.Contains("requiring a password change", StringComparison.Ordinal));
     }
 

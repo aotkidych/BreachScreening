@@ -136,9 +136,7 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
         {
             // HIBP unreachable with a cached body: serve stale and leave the entry untouched
             // so the next request still fetches or revalidates.
-            _logger?.LogWarning(
-                ex,
-                "HIBP range request failed; serving the stale cached response.");
+            _logger?.StaleFallback(ex);
             _metrics?.Record(HibpRangeCacheOutcome.Stale, cachedBodyLength);
             return HibpRangeResponseFactory.CreateFromStoredBody(
                 cached!.Body,
@@ -220,9 +218,7 @@ internal sealed class CachingHibpPrefixRangeHandler : DelegatingHandler
                 && ex is HttpRequestException or IOException)
             {
                 // Transport failed after headers (e.g. body-read reset): serve the retained cached body.
-                _logger?.LogWarning(
-                    ex,
-                    "HIBP range request failed; serving the stale cached response.");
+                _logger?.StaleFallback(ex);
                 _metrics?.Record(HibpRangeCacheOutcome.Stale, cachedBodyLength);
                 return HibpRangeResponseFactory.CreateFromStoredBody(
                     cached!.Body,
