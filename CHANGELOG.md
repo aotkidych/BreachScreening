@@ -7,20 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-rc.1] - 2026-12-30
+
 ### Changed
 
+- API freeze for 1.0.0: promoted the public API baseline entries to `PublicAPI.Shipped.txt`; public API remains unchanged.
 - Clarified the logging privacy boundary: library log messages and structured properties exclude the password, full hash, and prefix, while host-supplied handler/resilience/mapper exception payloads are logged verbatim and must be kept free of sensitive request details or redacted by the logging pipeline. Added service/cache boundary tests.
 - Converted library logging to internal source-generated `[LoggerMessage]` `ILogger` extension methods with stable `EventId`s per category, and documented the event IDs.
 - HIBP completion debug logs (event `1009`) now include `FailureReason` so log and metric dimensions can be correlated.
 - Unified HIBP timeout warnings into event `1003` using one template with an optional exception.
 - Lowered `PasswordTooLong` and outbound HIBP rate-limit rejection logs from `Warning` to `Debug` to reduce warning amplification from untrusted input, and documented per-attempt log volume/filtering guidance.
 - HIBP range cache validation now logs a malformed cached entry warning once per cached entry instance instead of repeating the warning on every request while the invalid entry remains cached.
-
-## [1.0.0-rc.1] - 2026-12-29
-
-### Changed
-
-- API freeze for 1.0.0: promoted the public API baseline entries to `PublicAPI.Shipped.txt`; no runtime behavior changes since `1.0.0-preview.7`.
 
 ## [1.0.0-preview.7] - 2026-12-28
 
