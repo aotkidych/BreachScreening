@@ -1,0 +1,161 @@
+using BreachScreening.Password.Hibp.Internal;
+
+namespace BreachScreening.Password.Hibp.Cache.Internal;
+
+/// <summary>
+/// Requires at least one plausible range line for the expected suffix length, so empty or
+/// malformed response bodies are never cached and replayed as synthetic 200 responses.
+/// </summary>
+internal static class HibpRangeResponseValidator
+{
+    internal static bool IsCacheableBody(ReadOnlySpan<byte> body, int expectedSuffixLength)
+    {
+        if (expectedSuffixLength <= 0)
+        {
+            return false;
+        }
+
+        while (!body.IsEmpty)
+        {
+            ReadOnlySpan<byte> line = LineBreak.TakeNextLine(ref body);
+
+            if (IsPlausibleRangeLine(line, expectedSuffixLength))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    internal static bool IsCacheableBody(
+        Stream body,
+        int expectedSuffixLength,
+        int expectedLength)
+    {
+        if (expectedSuffixLength <= 0 || expectedLength <= 0)
+        {
+            return false;
+        }
+
+        Span<byte> chunk = stackalloc byte[4096];
+        Span<byte> lineBuffer = stackalloc byte[HibpRangeSuffixMatcher.MaxLineLength + 1];
+        int lineLength = 0;
+        int totalBytes = 0;
+        var foundValidEntry = false;
+        int read;
+
+        while ((read = body.Read(chunk)) > 0)
+        {
+            if (read > expectedLength - totalBytes)
+            {
+                return false;
+            }
+
+            totalBytes += read;
+
+            if (foundValidEntry)
+            {
+                continue;
+            }
+
+            foreach (byte value in chunk[..read])
+            {
+                if (LineBreak.IsLineBreak(value))
+                {
+                    if (lineLength > 0
+                        && lineLength <= HibpRangeSuffixMatcher.MaxLineLength
+                        && IsPlausibleRangeLine(
+                            lineBuffer[..lineLength],
+                            expectedSuffixLength))
+                    {
+                        foundValidEntry = true;
+                        break;
+                    }
+
+                    lineLength = 0;
+                    continue;
+                }
+
+                if (CanAppendToLineBuffer(lineLength))
+                {
+                    lineBuffer[lineLength++] = value;
+                }
+            }
+        }
+
+        if (!foundValidEntry && lineLength > 0 && lineLength <= HibpRangeSuffixMatcher.MaxLineLength)
+        {
+            foundValidEntry = IsPlausibleRangeLine(
+                lineBuffer[..lineLength],
+                expectedSuffixLength);
+        }
+
+        return foundValidEntry && totalBytes == expectedLength;
+    }
+
+    private static bool IsPlausibleRangeLine(
+        ReadOnlySpan<byte> line,
+        int expectedSuffixLength)
+    {
+        if (!HasValidLineLength(line))
+        {
+            return false;
+        }
+
+        int separator = line.IndexOf((byte)':');
+        if (separator != expectedSuffixLength || separator == line.Length - 1)
+        {
+            return false;
+        }
+
+        ReadOnlySpan<byte> suffix = line[..separator];
+        foreach (byte value in suffix)
+        {
+            if (!IsAsciiHexDigit(value))
+            {
+                return false;
+            }
+        }
+
+        return TryParseCount(line[(separator + 1)..]);
+    }
+
+    private static bool CanAppendToLineBuffer(int lineLength) =>
+        lineLength <= HibpRangeSuffixMatcher.MaxLineLength;
+
+    private static bool HasValidLineLength(ReadOnlySpan<byte> line) =>
+        !line.IsEmpty && line.Length <= HibpRangeSuffixMatcher.MaxLineLength;
+
+    private static bool IsAsciiHexDigit(byte value) =>
+        value is >= (byte)'0' and <= (byte)'9'
+            or >= (byte)'A' and <= (byte)'F'
+            or >= (byte)'a' and <= (byte)'f';
+
+    private static bool TryParseCount(ReadOnlySpan<byte> value)
+    {
+        if (value.IsEmpty)
+        {
+            return false;
+        }
+
+        int count = 0;
+        foreach (byte digit in value)
+        {
+            if (digit is < (byte)'0' or > (byte)'9')
+            {
+                return false;
+            }
+
+            int numeric = digit - (byte)'0';
+            if (count > (int.MaxValue - numeric) / 10)
+            {
+                return false;
+            }
+
+            count = (count * 10) + numeric;
+        }
+
+        return true;
+    }
+}

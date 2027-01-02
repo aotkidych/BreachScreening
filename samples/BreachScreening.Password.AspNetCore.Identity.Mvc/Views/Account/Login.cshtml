@@ -1,0 +1,26 @@
+@model BreachScreening.Password.AspNetCore.Identity.Mvc.Models.LoginViewModel
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Login</title>
+</head>
+<body>
+    <h1>Login</h1>
+    @if (!ViewData.ModelState.IsValid)
+    {
+        <ul>
+            @foreach (var error in ViewData.ModelState.Values.SelectMany(v => v.Errors))
+            {
+                <li>@error.ErrorMessage</li>
+            }
+        </ul>
+    }
+    <form method="post" action="/Account/Login">
+        @Html.AntiForgeryToken()
+        <p>Email: <input type="email" name="Email" value="@Model?.Email" required /></p>
+        <p>Password: <input type="password" name="Password" required /></p>
+        <button type="submit">Login</button>
+    </form>
+    <p><a href="/Account/Register">Register</a> | <a href="/Account/ForgotPassword">Forgot password?</a></p>
+</body>
+</html>

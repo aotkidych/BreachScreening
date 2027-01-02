@@ -1,0 +1,30 @@
+{
+  "stryker-config": {
+    "solution": "BreachScreening.slnx",
+    "configuration": "Release",
+    "mutate": [
+      "!**/samples/**/*.cs",
+      "!**/tests/**/*.cs",
+      "!**/eng/**/*.cs",
+      "!**/bin/**/*.cs",
+      "!**/obj/**/*.cs",
+      "!**/*.g.cs",
+      "!**/HibpHeaderNames.cs",
+      "!**/HibpHashAlgorithm.cs",
+      "!**/HibpPasswordScreeningDiagnostics.cs",
+      "!**/HibpRangeCacheDiagnostics.cs",
+      "!**/HibpRangeCacheOutcome.cs",
+      "!**/PasswordScreeningFailureReasons.cs",
+      "!**/PasswordScreeningStatus.cs",
+      "!**/PasswordScreeningNotVerifiedBehavior.cs"
+    ],
+    "reporters": [
+      "cleartext"
+    ],
+    "thresholds": {
+      "high": 80,
+      "low": 60,
+      "break": 0
+    }
+  }
+}

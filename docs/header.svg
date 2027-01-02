@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-labelledby="title">
+  <title id="title">BreachScreening</title>
+  <rect width="1200" height="630" fill="#fff"/>
+  <g fill="none" stroke="#000" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M880 182 1000 225v94c0 89-50 150-120 190-70-40-120-101-120-190v-94z"/>
+    <path d="m825 320 38 38 76-83"/>
+  </g>
+  <text x="100" y="306" fill="#000" font-family="Arial,Helvetica,sans-serif" font-size="62" font-weight="700" letter-spacing="-2">BreachScreening</text>
+  <path d="M104 347h130" stroke="#000" stroke-width="4"/>
+</svg>
